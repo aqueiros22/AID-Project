@@ -21,12 +21,10 @@ This README follows the seven parts of the assignment and serves as the basis fo
 > - Schema `user_version` is now **5**; ETL snapshot semantics version is **3**. A warehouse built with older code is rejected: rebuild it with the commands in section 4.4.
 > - Sections 1–4, the Mermaid diagram, `docs/Report_Guidelines.md` and the tests (now 28) are updated.
 >
-> **Still to do**
+> **Status (29/11)**
 >
-> - **Germán:** rebase `enriquecer-modelo` on `main`. Expected conflicts are in `sql/warehouse_schema.sql` (bump `user_version` to **6**), `scripts/build_warehouse.py` (`TABLES`/`INDEXES`; `load_table` already turns empty fields into NULL for nullable columns), `scripts/refine_dataset.py` (`build()` and argparse) and README sections 1.2, 2.x and 3.x. Query numbers do not clash: the credits queries are 11–15 and the catalogue query is 16.
-> - **Final data refresh (everyone, before delivery):** as agreed on 27/11, everyone downloads the latest IMDb files (basics, ratings, crew, names, episode, principals), runs the full pipeline in section 4.4 with the correct `--*-download-date` values, and updates the numbers in this README. Places marked _(to be refreshed with the final download)_ still need values; the other figures currently refer to the 12/11 download. Figure 9 was generated from a later test download.
-> - Regenerate `docs/Data_Analysis.md` with `python -m scripts.analysis_report` after that refresh. It still shows the old series snapshot.
-> - `media/dimensional_model.svg` and `.pdf` still show the old model. Regenerate them with `python -m scripts.model_diagram` on a machine with Graphviz installed (`dot`). The Mermaid diagram below is already up to date.
+> - `enriquecer-modelo` has been merged with `main`; the schema `user_version` is now **6** and the full pipeline has been run on the IMDb files downloaded on **27/11/2026** (basics, ratings, crew, names, episode and principals). All figures in this README refer to that download.
+> - `docs/Data_Analysis.md`, `data/runtime_diagnostics.json` and the runtime figures of section 5.2 were regenerated with the 27/11 download. `media/dimensional_model.svg/.pdf` still need Graphviz (`python -m scripts.model_diagram`) to include the new tables.
 > - Ask the professor whether the catalogue snapshot is the aggregation intended in suggestion 2. A similar year-end catalogue fact existed before `73866ba`.
 >
 > **Running the pipeline:** the full rebuild (ETL, load and queries) takes about 20 minutes. `scripts/paths.py` expects `data/raw/title.basics.tsv` to be a file. If decompression created a folder with that name, pass `--source data/raw/title.basics.tsv/title.basics.tsv`.
@@ -55,20 +53,21 @@ Three analytical processes define the scope: counting titles by release/start ye
 
 These questions concern the titles present in the datasets, not all worldwide audiovisual production. The sources do not contain revenue, viewing figures, individual votes or dated broadcasting events. A vote count is not a count of viewers, and a missing series end year does not establish that a series is still airing.
 
-The project uses `title.basics.tsv` and `title.ratings.tsv`, downloaded from IMDb on **12 November 2026 (12/11/2026)**. Eligible titles have a numeric start year between 1 and the configured cutoff, currently 2026. Section 4 explains source selection and exclusion rules.
+The project uses `title.basics.tsv` and `title.ratings.tsv`, downloaded from IMDb on **27 November 2026 (27/11/2026)**, together with `title.crew.tsv`, `name.basics.tsv`, `title.episode.tsv` and `title.principals.tsv` (directors, writers, cast, seasons and episodes). Eligible titles have a numeric start year between 1 and the configured cutoff, currently 2026. Section 4 explains source selection and exclusion rules.
 
 ### 1.2. Mapping to assignment requirements
 
 | Requirement | Implementation and evidence |
 | --- | --- |
-| More than 10,000 facts | `fact_title_release` contains **11,460,001** eligible title records. |
+| More than 10,000 facts | `fact_title_release` contains **11,510,950** eligible title records. |
 | At least one additive measure | Release `title_count`, `runtime_minutes` and `runtime_known_count` can be summed across disjoint title groups. |
-| Aggregated facts or snapshots with a semi-additive measure | `fact_catalog_year_snapshot` is an aggregate periodic snapshot with _(to be refreshed with the final download)_ rows. Its `cumulative_title_count` (year-end stock) is additive across disjoint categories within a year, but not across years. |
+| Aggregated facts or snapshots with a semi-additive measure | `fact_catalog_year_snapshot` is an aggregate periodic snapshot with **424,249** rows. Its `cumulative_title_count` (year-end stock) is additive across disjoint categories within a year, but not across years. |
 | At least four dimensions, including time | Year, title type, genre combination and adult-content flag are directly referenced by all three facts. |
 | Dimensions shared by the analytical processes | The same conformed dimensions and genre membership bridge are reused across facts. |
-| Additional ratings analysis | `fact_title_rating_snapshot` contains **1,731,185** rated-title observations with one row per eligible rated title in the current snapshot. |
+| Additional ratings analysis | `fact_title_rating_snapshot` contains **1,736,796** rated-title observations with one row per eligible rated title in the current snapshot. |
+| Enrichment with IMDb data (professor feedback) | `dim_person` (**3,746,861** people), `bridge_title_person` (**44,708,621** director, writer and top-five actor credits) and `title_episode` (**8,774,744** episodes with series, season and episode number). |
 
-The model contains three fact tables. The genre bridge and `warehouse_metadata` support relationships and provenance respectively; neither is an additional fact table.
+The model contains three fact tables. The genre bridge, the title-person bridge, `title_episode` and `warehouse_metadata` support relationships and provenance respectively; neither is an additional fact table.
 
 ## 2. Planning: dimensional bus matrix, dimensions and facts dictionary
 
@@ -91,7 +90,11 @@ All three fact tables use conformed category dimensions. A year key has a differ
 | `dim_genre_set`: one normalized combination | PK `genre_set_key`; `genre_set` | Sorted, deduplicated labels; unknown combinations become `Unknown`. |
 | `dim_genre`: one individual genre | PK `genre_key`; `genre` | Supports membership searches including mixed combinations. |
 | `bridge_genre_set_genre`: combination x genre | Composite PK/FKs `genre_set_key`, `genre_key` | One membership per genre. This is a relationship table, not a fact table. |
+| `dim_person`: one person credited on an eligible title | PK `person_key` (numeric part of the IMDb `nconst`); `nconst`, `person_name`, `birth_year` (NULL when unknown) | Directors, writers and top-five billed actors. Birth year is missing for most people and is never estimated. |
+| `bridge_title_person`: title x person x role | Composite PK `title_id`, `person_key`, `role`; FKs to the release fact and `dim_person`; `billing_order` | `role` is `director`, `writer` or `actor`. `billing_order` (1 = first billed) is set only for actors. It is a many-to-many relationship table, not a fact table. |
 | `dim_audience`: one adult-flag category | PK `audience_key`; `audience` | `Not adult-flagged`, `Adult-flagged`, `Unknown`; not an age certification. |
+
+`title_episode` (one row per episode) stores the parent series, `season_number` and `episode_number` of episodes that are release facts; both numbers are NULL when IMDb does not provide them. It is a relationship attribute table over `fact_title_release`, not an additional fact.
 
 Category surrogate keys are integers assigned by ETL. Year is a natural integer key. Decade and century are alternative rollups, not a strict hierarchy (the 2000 decade crosses a century boundary). Names and dates use TEXT; counts use INTEGER; ratings use REAL in SQLite STRICT tables.
 
@@ -277,6 +280,10 @@ For the report, download the [vector diagram (SVG)](media/dimensional_model.svg)
 
 **Temporal scope.** A year dimension matches the granularity of the title source; month and day of release are not invented. The ratings download date and source hash are load-level metadata. Because the warehouse stores only the current ratings snapshot, an extraction dimension and a per-row extraction key are unnecessary. The `snapshot` name describes the current state; it does not imply retained periodic history. A future historical model would need a dated observation key and a different primary key before appending ratings for the same title.
 
+**People and roles (many-to-many).** A title has several directors, writers and actors, and a person works on many titles, so the relationship is held in `bridge_title_person` with the role in its key. A person who directs and writes the same title has two rows. Counts through this bridge overlap (a title with two directors counts once for each), so they are never added into a distinct-title total. The person key is the numeric part of IMDb's `nconst`, so it does not depend on file reading order. Only the first five billed actors are loaded (`cast_billing_limit = 5`) to bound the size of the bridge.
+
+**Seasons and episodes.** `title_episode` keeps the series, season and episode number of episodes without changing the grain of the release fact. Episodes whose series is not an eligible release fact are excluded and counted in the ETL report.
+
 ### 3.3. Series end metadata and the catalogue snapshot
 
 **Why there is no separate series fact.** An earlier version stored a `fact_series_year_snapshot` with annual counts of series intervals. Its rows were derived only from series that are already release facts, so the same titles were represented twice and had to be reconciled. The model now keeps each series once, in `fact_title_release`, with its `series_end_status` and `end_year`. The interval questions are answered by evaluating those attributes for a reference year.
@@ -301,71 +308,88 @@ The persistent SQLite schema uses `STRICT` tables, PKs, FKs and CHECK constraint
 | --- | --- | --- |
 | `title.basics.tsv` | `tconst`, `titleType`, `primaryTitle`, `originalTitle`, `isAdult`, `startYear`, `endYear`, `runtimeMinutes`, `genres` | Title population, release facts, categories and series intervals. |
 | `title.ratings.tsv` | `tconst`, `averageRating`, `numVotes` | Ratings and accumulated vote counts for a subset of titles. |
+| `title.crew.tsv` | `tconst`, `directors`, `writers` | Director and writer credits. |
+| `name.basics.tsv` | `nconst`, `primaryName`, `birthYear` (others unused) | Person name and birth year. |
+| `title.principals.tsv` | `tconst`, `ordering`, `nconst`, `category` | Billing order of actors and actresses (first five kept). |
+| `title.episode.tsv` | `tconst`, `parentTconst`, `seasonNumber`, `episodeNumber` | Series, season and episode of each episode. |
 
-Both datasets were downloaded manually from **IMDb on 12/11/2026** and decompressed into `data/raw/`:
+The datasets were downloaded manually from **IMDb on 27/11/2026** and decompressed into `data/raw/` (IMDb only serves its current version, so an earlier 12/11 download of basics and ratings was replaced by the final one):
 
 - [IMDb dataset documentation](https://data.imdb.com/non-commercial-datasets/).
 - [title.basics.tsv.gz](https://datasets.imdbws.com/title.basics.tsv.gz).
 - [title.ratings.tsv.gz](https://datasets.imdbws.com/title.ratings.tsv.gz).
+- [title.crew.tsv.gz](https://datasets.imdbws.com/title.crew.tsv.gz), [name.basics.tsv.gz](https://datasets.imdbws.com/name.basics.tsv.gz), [title.principals.tsv.gz](https://datasets.imdbws.com/title.principals.tsv.gz) and [title.episode.tsv.gz](https://datasets.imdbws.com/title.episode.tsv.gz).
 - [IMDb usage conditions](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX): personal/non-commercial use subject to the stated restrictions, not unrestricted redistribution rights.
 
 Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 
-These sources provide a common title identifier, temporal attributes, descriptive categories and sufficient volume for dimensional analysis. Ratings extend the analytical questions without excluding unrated titles from the release population. The download date records acquisition, not the timestamp of the last vote or a guarantee that the files were published simultaneously. SHA-256 hashes and byte sizes identify the exact inputs in [validation_report.json](data/refined/validation_report.json).
+These sources provide a common title identifier, temporal attributes, descriptive categories and sufficient volume for dimensional analysis. Country of origin is not part of IMDb's public datasets (`title.akas` only has a weak region proxy), so the enrichment uses directors, writers, birth year, cast, seasons and episodes instead. Ratings extend the analytical questions without excluding unrated titles from the release population. The download date records acquisition, not the timestamp of the last vote or a guarantee that the files were published simultaneously. SHA-256 hashes and byte sizes identify the exact inputs in [validation_report.json](data/refined/validation_report.json).
 
-The previous professor-provided `data/raw/data.tsv` is retained as a reference. The newer basics file contains 12,953,566 titles versus 7,697,093 in the previous source. A full identifier comparison found 7,514,596 common titles, 5,438,970 only in the new extract and 182,497 only in the previous one. Among common titles, 2,064,624 changed, and missing runtimes were filled for 1,118,073 titles. The newer source therefore expands coverage and updates metadata, but is not simply the old file with additional rows and does not improve every record.
+The previous professor-provided `data/raw/data.tsv` is retained as a reference. The 12/11 basics file contained 12,953,566 titles versus 7,697,093 in the previous source. A full identifier comparison found 7,514,596 common titles, 5,438,970 only in the new extract and 182,497 only in the previous one. Among common titles, 2,064,624 changed, and missing runtimes were filled for 1,118,073 titles. (These comparison counts were computed on the 12/11 download.) The newer source therefore expands coverage and updates metadata, but is not simply the old file with additional rows and does not improve every record.
 
 ### 4.2. Extraction, transformation and loading workflow
 
 The implementation is in [refine_dataset.py](scripts/refine_dataset.py), [ratings_etl.py](scripts/ratings_etl.py) and [build_warehouse.py](scripts/build_warehouse.py).
 
-1. **Acquisition:** datasets downloaded from IMDb on **12/11/2026** and decompressed into `data/raw/title.basics.tsv` and `data/raw/title.ratings.tsv`. No scraping is used.
+1. **Acquisition:** datasets downloaded from IMDb on **27/11/2026** and decompressed into `data/raw/` (`title.basics`, `title.ratings`, `title.crew`, `name.basics`, `title.episode`, `title.principals`). No scraping is used.
 2. **Extraction:** read UTF-8 TSV with literal tabs and no CSV quote interpretation. Check mandatory columns and malformed records. Preserve source hashes, sizes, URLs and download date.
 3. **Title transformation:** retain numeric start years from 1 through cutoff (default 2026). Count missing, malformed and out-of-range years separately. Preserve all eligible types. Normalize genre combinations and adult flags; distinguish missing and invalid/nonpositive runtimes.
 4. **Series and catalogue transformation:** classify each series end as known, unknown or invalid and store it on the release; ends after the cutoff are kept. Count new titles per start year and category and accumulate them into the year-end catalogue stock through the cutoff.
 5. **Rating transformation:** validate unique `tconst`, finite ratings between 1 and 10 and positive integer votes; reject invalid input. Join to eligible releases and copy conformed keys. Report unmatched ratings (absent or excluded titles) separately. Emit the rating fact CSV with one row per title and keep download date, URL, hash and byte size in the validation report. No rating is imputed.
-6. **Publication:** write to a staging directory and roll back ordinary publication failures. Failed rating validation also leaves previously published outputs intact.
-7. **Loading:** create a temporary SQLite database with PKs, FKs, STRICT types and CHECK constraints; load dimensions and all three facts; create indexes; validate integrity, row counts, measures, genre memberships, series end metadata, catalogue flows and stocks, and rating/release alignment. Publish by atomic replacement only after successful validation.
+6. **Credits and episodes:** `crew_etl.py` keeps credits of eligible titles from `title.crew` (directors, writers) and `title.principals` (actors and actresses with billing order 1 to 5), drops duplicate credits, and writes `dim_person` for the people who are needed, taking name and birth year from `name.basics`. People without a name record are dropped and their credits counted. `episode_etl.py` keeps episodes whose series is also an eligible release. Large files are read in streaming passes with bitmap identifier sets, so memory stays low.
+7. **Publication:** write to a staging directory and roll back ordinary publication failures. Failed rating validation also leaves previously published outputs intact.
+8. **Loading:** create a temporary SQLite database with PKs, FKs, STRICT types and CHECK constraints; load dimensions, all three facts, `dim_person`, `bridge_title_person` and `title_episode` (the last three only when their sources were used); create indexes; validate integrity, row counts, measures, genre memberships, series end metadata, catalogue flows and stocks, rating/release alignment and credit role counts. Publish by atomic replacement only after successful validation.
 
-`warehouse_metadata` stores build time, ETL report and validation results. It is operational metadata, not a dimensional fact table. Schema version **5** prevents an old database from being queried as the new model. Snapshot semantics are version 3 (catalogue snapshot; series end metadata on the release fact).
+`warehouse_metadata` stores build time, ETL report and validation results. It is operational metadata, not a dimensional fact table. Schema version **6** prevents an old database from being queried as the new model. Snapshot semantics are version 3 (catalogue snapshot; series end metadata on the release fact).
 
-Refreshes rebuild the complete warehouse. The rating PK enforces one row per title; the current snapshot is replaced on refresh and historical ratings are not retained. Changes to category metadata are not tracked as slowly changing dimensions. Missing dates and future years are reported rather than invented. 2026 is incomplete at acquisition, and records in that year need not have been released by 12 November.
+Refreshes rebuild the complete warehouse. The rating PK enforces one row per title; the current snapshot is replaced on refresh and historical ratings are not retained. Changes to category metadata are not tracked as slowly changing dimensions. Missing dates and future years are reported rather than invented. 2026 is incomplete at acquisition, and records in that year need not have been released by 27 November.
 
 ### 4.3. Data-quality controls and current load results
 
 | Control / result | Records |
 | --- | ---: |
-| Source title records | 12,953,566 |
-| Eligible release facts | 11,460,001 |
-| Excluded titles with missing start year | 1,487,454 |
+| Source title records | 13,007,323 |
+| Eligible release facts | 11,510,950 |
+| Excluded titles with missing start year | 1,489,105 |
 | Excluded titles with malformed start year | 0 |
-| Excluded titles with numeric year outside cutoff | 6,111 |
-| Eligible titles with positive known runtime | 4,635,541 |
-| Eligible titles with missing runtime | 6,824,456 |
+| Excluded titles with numeric year outside cutoff | 7,268 |
+| Eligible titles with positive known runtime | 4,660,282 |
+| Eligible titles with missing runtime | 6,850,664 |
 | Eligible titles with invalid/nonpositive runtime | 4 |
-| Eligible titles with unknown genres | 462,579 |
+| Eligible titles with unknown genres | 464,120 |
 | Eligible titles with unknown adult flag | 0 |
-| Eligible series | 351,646 |
-| Series with a known end year | 164,343 |
-| Series with an unknown end year | 187,303 |
+| Eligible series | 352,974 |
+| Series with a known end year | 165,183 |
+| Series with an unknown end year | 187,791 |
 | Series with an invalid end year | 0 |
-| Catalogue snapshot rows | _(to be refreshed with the final download)_ |
-| Source ratings | 1,731,454 |
-| Eligible rating facts | 1,731,185 |
-| Ratings without an eligible title match | 269 |
+| Catalogue snapshot rows | 424,249 |
+| Source ratings | 1,737,066 |
+| Eligible rating facts | 1,736,796 |
+| Ratings without an eligible title match | 270 |
+| People in `dim_person` | 3,746,861 |
+| People without a name record (dropped) | 70 |
+| People without known birth year | 3,340,711 |
+| Credits without a person record (dropped) | 2,623 |
+| Bridge rows: directors / writers / actors | 8,465,653 / 13,219,372 / 23,023,596 |
+| Source `title.principals` rows | 103,036,833 |
+| Principals rows of other categories / beyond billing limit 5 | 60,266,729 / 16,040,723 |
+| Duplicate cast credits ignored | 666,503 |
+| Episode rows loaded (series with episodes) | 8,774,744 (236,599) |
+| Episodes without eligible title / parent | 1,296,520 / 875 |
+| Episodes with unknown season and number | 2,119,774 |
 
 The counts reconcile: source titles equal eligible titles plus exclusions, and source ratings equal integrated ratings plus unmatched ratings. The latter include absent titles or titles excluded by year rules; the current aggregate does not distinguish the two causes. Missing runtime is recorded separately from invalid or nonpositive runtime, even though both are omitted from runtime means.
 
-The loaded year dimension spans 1874 to 2026. There are 11 title types, 2,362 genre combinations, 29 individual genre members, 2 audience members observed in eligible titles, 6,684 genre memberships. The current ratings source is identified in load metadata rather than in an extra dimension. `Unknown` audience is supported by the model but was not needed in this load.
+The loaded year dimension spans 1874 to 2026. There are 11 title types, 2,363 genre combinations, 29 individual genre members, 2 audience members observed in eligible titles, 6,686 genre memberships. The current ratings source is identified in load metadata rather than in an extra dimension. `Unknown` audience is supported by the model but was not needed in this load.
 
-The implementation was validated with 28 tests covering transformation rules, series end metadata, catalogue stocks, storage constraints, duplicate/invalid ratings, matching and coverage denominators, overlapping genres and failure recovery. The full warehouse load also passed integrity, foreign-key and control-total checks. These checks validate implementation consistency rather than certify the external source as complete.
+The implementation was validated with 49 tests covering transformation rules, series end metadata, catalogue stocks, credits, episodes, storage constraints, duplicate/invalid ratings, matching and coverage denominators, overlapping genres and failure recovery. The full warehouse load also passed integrity, foreign-key and control-total checks. These checks validate implementation consistency rather than certify the external source as complete.
 
 ### 4.4. Reproduction commands and project organisation
 
 Python 3.11+ and SQLite 3.37+ are required. Matplotlib is needed for figures (`python -m pip install matplotlib`); the remaining pipeline uses the standard library.
 
 ```powershell
-python -m scripts.refine_dataset --cutoff-year 2026 --download-date 2026-11-12
+python -m scripts.refine_dataset --cutoff-year 2026 --download-date 2026-11-27
 python -m scripts.build_warehouse
 python -m scripts.run_queries
 python -m scripts.runtime_diagnostics
@@ -393,7 +417,7 @@ The genre-search command uses OR membership with `EXISTS`, so a title matching b
 | `data/runtime_diagnostics.json` | Runtime distributions, sensitivity results and source tracing |
 | `docs/dimensional_model.mmd` | ER diagram source generated from the physical schema |
 | `docs/Data_Analysis.md` | Reproducible results and interpretation |
-| `media/` | Eight analytical figures and SVG/PDF model diagrams |
+| `media/` | Nine analytical figures and SVG/PDF model diagrams |
 | `tests/` | Transformation, storage, queries and failure recovery tests |
 
 ## 5. Querying and data analysis
@@ -408,11 +432,11 @@ Additive measures use sums over disjoint groups. Runtime means divide total know
 
 | Release decade | Movies | Movies with known runtime | Runtime coverage | Mean known runtime (minutes) |
 | --- | ---: | ---: | ---: | ---: |
-| 1980s | 44,567 | 33,314 | 74.8% | 92.0 |
-| 1990s | 46,367 | 34,004 | 73.3% | 92.4 |
-| 2000s | 79,315 | 64,558 | 81.4% | 89.5 |
-| 2010s | 170,083 | 137,903 | 81.1% | 89.6 |
-| 2020s, incomplete | 138,945 | 104,863 | 75.5% | 91.9 |
+| 1980s | 44,572 | 33,346 | 74.8% | 92.0 |
+| 1990s | 46,376 | 34,040 | 73.4% | 92.4 |
+| 2000s | 79,347 | 64,615 | 81.4% | 89.5 |
+| 2010s | 170,113 | 138,013 | 81.1% | 89.5 |
+| 2020s, incomplete | 139,793 | 105,806 | 75.7% | 91.8 |
 
 Recorded movie volume rises substantially between the 1980s and 2010s, while the mean known duration stays near 90 minutes. This describes the extract and does not by itself establish worldwide production growth. Runtime coverage varies, and the 2020s cannot be treated as a completed decade.
 
@@ -422,21 +446,21 @@ Supplement to Query 1, restricted to `tvSeries`. Missing/invalid runtimes are ex
 
 | Start decade | Eligible series | Known runtimes | Coverage | Mean (min) | Median (min) | P95 | P99 | Maximum |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1980s | 12,488 | 6,737 | 53.95% | 50.12 | 30.00 | 120.00 | 333.84 | 4,800 |
-| 1990s | 22,278 | 11,090 | 49.78% | 50.18 | 30.00 | 120.00 | 252.33 | 8,400 |
-| 2000s | 47,186 | 22,739 | 48.19% | 213.21 | 30.00 | 120.00 | 312.00 | 3,692,080 |
-| 2010s | 105,195 | 36,442 | 34.64% | 41.71 | 30.00 | 100.00 | 210.00 | 6,834 |
-| 2020s | 73,765 | 21,511 | 29.16% | 93.72 | 35.00 | 120.00 | 270.00 | 1,000,000 |
+| 1980s | 12,511 | 6,753 | 53.98% | 50.07 | 30.00 | 120.00 | 332.88 | 4,800 |
+| 1990s | 22,304 | 11,096 | 49.75% | 50.17 | 30.00 | 120.00 | 252.15 | 8,400 |
+| 2000s | 47,227 | 22,752 | 48.18% | 213.10 | 30.00 | 120.00 | 308.94 | 3,692,080 |
+| 2010s | 105,331 | 36,478 | 34.63% | 41.73 | 30.00 | 100.00 | 210.00 | 6,834 |
+| 2020s | 74,471 | 21,780 | 29.25% | 93.13 | 35.00 | 120.00 | 269.21 | 1,000,000 |
 
-The largest recorded value is **The Angry Grandpa Show** (`tt7493646`, start year 2007): **3,692,080 minutes**. This one record accounts for **76.16%** of the 2000s known-runtime sum. Removing only this largest observation for comparison reduces the mean from **213.21 to 50.84 minutes**. The median is **30 minutes**.
+The largest recorded value is **The Angry Grandpa Show** (`tt7493646`, start year 2007): **3,692,080 minutes**. This one record accounts for **76.15%** of the 2000s known-runtime sum. Removing only this largest observation for comparison reduces the mean from **213.10 to 50.82 minutes**. The median is **30 minutes**.
 
 The top ten values were checked against `title.basics.tsv`; their type, start year and runtime match the warehouse. The extreme value therefore originates in the source, rather than the ETL conversion. This check does not establish whether the source value is erroneous, cumulative, or uses another interpretation of series duration. It is not justified to label it a normal episode length or silently replace it.
 
 | 2000s sensitivity scenario | Observations removed | Share removed | Mean remaining (min) |
 | --- | ---: | ---: | ---: |
-| Keep runtimes <= 120 min | 877 | 3.86% | 40.35 |
-| Keep runtimes <= 240 min | 293 | 1.29% | 43.97 |
-| Keep runtimes <= 1,440 min | 15 | 0.07% | 49.43 |
+| Keep runtimes <= 120 min | 877 | 3.85% | 40.35 |
+| Keep runtimes <= 240 min | 292 | 1.28% | 43.98 |
+| Keep runtimes <= 1,440 min | 15 | 0.07% | 49.41 |
 
 The 120, 240 and 1,440 minute limits are illustrative sensitivity thresholds (two hours, four hours and one day), not validated definitions of a correct series runtime. Their differing results show why an arbitrary cutoff cannot be presented as a correction. For comparisons, report median, upper percentiles, coverage and the unmodified mean together.
 
@@ -459,20 +483,20 @@ The revised figure displays the full, unmodified mean without clipping the 2000s
 
 | Reference year | New series | Known intervals covering year | Started series with unknown end |
 | --- | ---: | ---: | ---: |
-| 2000 | 3,633 | 6,408 | 25,878 |
-| 2010 | 8,137 | 9,484 | 56,734 |
-| 2020 | 17,470 | 13,974 | 137,119 |
-| 2026, incomplete | 11,244 | 5,144 | 187,303 |
+| 2000 | 3,640 | 6,420 | 25,876 |
+| 2010 | 8,144 | 9,512 | 56,716 |
+| 2020 | 17,495 | 14,035 | 137,088 |
+| 2026, incomplete | 11,851 | 5,419 | 187,791 |
 
 The three columns answer different questions: a release flow, coverage by recorded intervals and a cumulative count of missing end metadata. The large unknown-end count makes an inferred airing total unjustified. The lower known-interval count for 2026 cannot establish a decline in broadcasting: unknown ends and the incomplete reference year constrain interpretation.
 
-All three columns now come from the release fact: new series by start year, and the two interval measures from `series_end_status` and `end_year`. With the same input files, the results are identical to the former series snapshot.
+All three columns now come from the release fact: new series by start year, and the two interval measures from `series_end_status` and `end_year`. For the same input files, the results are identical to those of the former series snapshot.
 
 ![New series and interval metadata](media/2_series_releases_vs_intervals.png)
 
 ### 5.4. Query 3: adult-flagged titles by decade and format
 
-In the 1990s, 18,672 of 20,437 adult-flagged titles have source type `video`. In the 2010s, `tvEpisode` accounts for 156,640 of 196,985 titles. In the incomplete 2020s, episodes account for 90,345 of 104,926 titles, or 86.1%.
+In the 1990s, 18,676 of 20,442 adult-flagged titles have source type `video`. In the 2010s, `tvEpisode` accounts for 156,781 of 197,137 titles. In the incomplete 2020s, episodes account for 90,975 of 105,637 titles, or 86.1%.
 
 These results show a change in the composition of recorded title types. They do not measure audience demand, revenue or distribution-channel migration. Query aliases such as `theatrical_movie` and `home_video` refer to the source categories `movie` and `video`; they are not independently verified release channels. The annual chart stops at 2025 to exclude incomplete 2026. Five 2D panels use the same 0-100% scale, so each source type can be compared without perspective or occlusion. A sixth panel shows the annual denominator. Each percentage uses all adult-flagged titles in that year; years with fewer than 25 titles are omitted and any gaps are retained.
 
@@ -480,7 +504,7 @@ These results show a change in the composition of recorded title types. They do 
 
 ### 5.5. Query 4: runtime completeness
 
-Among categories with more than 10,000 eligible titles, the proportion without a positive known runtime is 99.00% for video games, 66.76% for television episodes, 60.36% for television series and 25.47% for movies. The query's missing-runtime count includes invalid/nonpositive values; ETL reports those separately.
+Among categories with more than 10,000 eligible titles, the proportion without a positive known runtime is 99.01% for video games, 66.70% for television episodes, 60.37% for television series and 25.38% for movies. The query's missing-runtime count includes invalid/nonpositive values; ETL reports those separately.
 
 The same measure is not equally documented or equally meaningful across formats. Runtime-based conclusions must therefore report the known-value denominator. Replacing missing durations with zero in the mean would systematically understate duration.
 
@@ -488,7 +512,7 @@ The same measure is not equally documented or equally meaningful across formats.
 
 ### 5.6. Query 5: individual genres versus exact combinations
 
-Drama appears in 242,235 movies, but only 117,513 of them have Drama as their sole genre (48.5%). Comedy appears in 110,296 movies, of which 42,603 have Comedy alone (38.6%). For Romance, the standalone share is only 14.6%.
+Drama appears in 242,502 movies, but only 117,628 of them have Drama as their sole genre (48.5%). Comedy appears in 110,423 movies, of which 42,630 have Comedy alone (38.6%). For Romance, the standalone share is only 14.6%.
 
 This demonstrates why an exact-combination filter is insufficient for an individual-genre question. The bridge recovers mixed-genre titles. The resulting genre groups overlap and cannot be summed into a distinct movie total.
 
@@ -496,7 +520,7 @@ This demonstrates why an exact-combination filter is insufficient for an individ
 
 ### 5.7. Query 6: series intervals by individual genre
 
-Comedy has 2,437 known series intervals covering 2010 and 3,320 covering 2020. Drama rises from 1,718 to 3,223 over those reference years. However, the separate 2020 unknown-end counts are 29,892 for Comedy and 16,654 for Drama.
+Comedy has 2,442 known series intervals covering 2010 and 3,331 covering 2020. Drama rises from 1,721 to 3,229 over those reference years. However, the separate 2020 unknown-end counts are 29,877 for Comedy and 16,639 for Drama.
 
 The query demonstrates reuse of the same genre bridge on the series end metadata of the release fact. The differences describe interval metadata; they do not prove changes in annual broadcasting activity. Each series may also contribute to several genre groups.
 
@@ -504,15 +528,15 @@ The query demonstrates reuse of the same genre bridge on the series end metadata
 
 ### 5.8. Query 7: rating coverage and mean by title type
 
-Overall, **1,731,185 of 11,460,001 eligible titles have a rating (15.11%)**. The remaining 9,728,816 titles remain in release analyses. Coverage differs substantially by type:
+Overall, **1,736,796 of 11,510,950 eligible titles have a rating (15.09%)**. The remaining 9,774,154 titles remain in release analyses. Coverage differs substantially by type:
 
 | Type | Eligible titles | Rated titles | Coverage | Mean title rating |
 | --- | ---: | ---: | ---: | ---: |
-| Movie | 646,320 | 351,620 | 54.40% | 6.15 |
-| TV series | 282,338 | 115,559 | 40.93% | 6.77 |
-| TV miniseries | 69,308 | 26,612 | 38.40% | 7.09 |
-| Short | 1,123,485 | 185,933 | 16.55% | 6.78 |
-| TV episode | 8,731,703 | 895,749 | 10.26% | 7.42 |
+| Movie | 647,266 | 352,381 | 54.44% | 6.14 |
+| TV series | 283,291 | 115,874 | 40.90% | 6.77 |
+| TV miniseries | 69,683 | 26,744 | 38.38% | 7.09 |
+| Short | 1,126,397 | 186,316 | 16.54% | 6.78 |
+| TV episode | 8,775,619 | 899,399 | 10.25% | 7.42 |
 
 Episodes dominate the title population but have relatively low rating coverage, helping explain the low overall percentage. Their higher mean rating describes only the rated subset; it does not demonstrate that episodes are intrinsically better than movies. The query also reports accumulated votes, which count votes rather than unique users or viewers.
 
@@ -522,10 +546,10 @@ Episodes dominate the title population but have relatively low rating coverage, 
 
 | Movie release decade | Rated movies | Mean of all rated movies | Movies with at least 1,000 votes | Mean with threshold |
 | --- | ---: | ---: | ---: | ---: |
-| 1960s | 17,991 | 6.03 | 2,043 | 6.61 |
-| 2000s | 48,551 | 6.20 | 8,493 | 6.20 |
-| 2010s | 95,784 | 6.22 | 14,565 | 6.07 |
-| 2020s, incomplete | 72,167 | 6.27 | 10,134 | 6.10 |
+| 1960s | 18,000 | 6.02 | 2,048 | 6.60 |
+| 2000s | 48,564 | 6.20 | 8,495 | 6.20 |
+| 2010s | 95,823 | 6.22 | 14,568 | 6.07 |
+| 2020s, incomplete | 72,780 | 6.27 | 10,218 | 6.10 |
 
 The vote threshold raises the mean for the 1960s but lowers it for the 2010s and 2020s. Its effect is therefore not uniform: it changes the population selected for analysis. These are ratings in the 2026 extract grouped by release decade, not ratings observed in each historical decade. Older titles have had more time to accumulate votes.
 
@@ -535,10 +559,10 @@ The vote threshold raises the mean for the 1960s but lowers it for the 2010s and
 
 | Genre | Rated movies | Rating coverage | Mean title rating | Mean with at least 1,000 votes |
 | --- | ---: | ---: | ---: | ---: |
-| Drama | 159,054 | 65.66% | 6.20 | 6.49 |
-| Documentary | 58,038 | 40.90% | 7.17 | 7.19 |
-| Comedy | 84,065 | 76.22% | 5.88 | 6.15 |
-| Horror | 27,410 | 79.32% | 4.96 | 5.25 |
+| Drama | 159,341 | 65.71% | 6.19 | 6.49 |
+| Documentary | 58,201 | 40.94% | 7.17 | 7.19 |
+| Comedy | 84,224 | 76.27% | 5.88 | 6.15 |
+| Horror | 27,496 | 79.40% | 4.96 | 5.25 |
 
 Documentary has a higher mean than these other selected genres but lower rating coverage. The comparison is descriptive and does not establish an objective genre-quality hierarchy. Genre groups overlap, and coverage and vote support differ. The complete results include sample sizes for the thresholded populations and smaller genre groups, which need particular care.
 
@@ -548,9 +572,9 @@ The query selects movies with at least 10,000 votes and orders them by rating de
 
 | Movie | Release year | Rating | Votes |
 | --- | ---: | ---: | ---: |
-| The Shawshank Redemption | 1994 | 9.3 | 3,263,940 |
-| The Godfather | 1972 | 9.2 | 2,271,916 |
-| The Dark Knight | 2008 | 9.1 | 3,249,572 |
+| The Shawshank Redemption | 1994 | 9.3 | 3,268,579 |
+| The Godfather | 1972 | 9.2 | 2,274,695 |
+| The Dark Knight | 2008 | 9.1 | 3,254,311 |
 
 The complete top 20 is in [Data_Analysis.md](docs/Data_Analysis.md). This is a project-defined ranking, not IMDb's official Top 250. The 10,000-vote threshold makes the support criterion explicit but does not remove selection bias or establish objective quality. Likewise, the 1,000-vote threshold in Queries 8 and 9 is a sensitivity-analysis choice.
 
@@ -558,7 +582,7 @@ IMDb's published rating is already weighted. An equal-title mean answers a quest
 
 ### 5.12. Query 16: year-end catalogue stock by title type
 
-Query 16 uses the aggregate `fact_catalog_year_snapshot`. For 1990, 2010 and 2025 it reports, per title type, the titles that started in that year (flow), the year-end stock and each type's share of that year's stock. Shares are computed within a year; the stocks of different years are not added. Values _(to be refreshed with the final download)_.
+Query 16 uses the aggregate `fact_catalog_year_snapshot`. For 1990, 2010 and 2025 it reports, per title type, the titles that started in that year (flow), the year-end stock and each type's share of that year's stock. Shares are computed within a year; the stocks of different years are not added. In 2025, tvEpisode accounts for 8,539,205 titles (76.23%) of the year-end stock, short for 1,092,482 (9.75%) and movie for 629,386 (5.62%); in 1990 episodes were 70.20% and movies 12.01% of that year's stock. New titles in the flow rise from 206,864 episodes in 2010 to 328,594 in 2025.
 
 The stock shows how the composition of the recorded catalogue changes, for example the growing weight of episodes. It describes the current extract, not the historical size of IMDb, and a growing stock is consistent with retrospective cataloguing as well as new production.
 
@@ -566,7 +590,7 @@ The stock shows how the composition of the recorded catalogue changes, for examp
 
 ### 5.13. Queries 11 to 15: credits, directors and series structure
 
-These queries use the person dimension, the role bridge and the episode table added in schema version 6. A title with several directors counts once for each of them, so the groups overlap and their totals must not be added together.
+These queries use the person dimension, the role bridge and the episode table added in schema version 6. The bridge holds 44,708,621 credits (8,465,653 director, 13,219,372 writer and 23,023,596 actor rows) for 3,746,861 people. A title with several directors counts once for each of them, so the groups overlap and their totals must not be added together. Only the first five billed actors of each title are loaded, and 3,340,711 people have no known birth year.
 
 | Query | Question | Notes |
 | --- | --- | --- |
@@ -574,9 +598,19 @@ These queries use the person dimension, the role bridge and the episode table ad
 | 12 | Which directors have the best mean rating with at least 5 movies of 1,000 votes? | The thresholds limit the effect of small samples; they are project choices. |
 | 13 | How many directors and movie credits are there per birth decade? | Only people with a known birth year; the rest are excluded, not estimated. |
 | 14 | How many episodes and seasons does each series have? | Episodes with unknown season or number are counted as episodes but not as seasons. |
-| 15 | Which actors are most often billed first? | Only the first five billed actors of each title are loaded. |
+| 15 | Which actors are most often billed first in movies? | Restricted to movies, so long-running television series do not dominate. |
 
-Results are reproduced by `python -m scripts.run_queries` once the warehouse has been built with the crew, names, episode and principals files. Cast coverage is limited by design to the top five billed actors and the person identifiers come directly from IMDb, so no person-matching is needed.
+**Query 11.** The directors with the most movies are very prolific and mostly poorly covered by ratings: Kinya Ogawa has 438 movies but only 6 with a rating, and Gérard Courant 402 movies with 11 ratings. A volume ranking and a quality ranking therefore identify different people, and the mean rating of a director with 1 or 2 rated movies says little.
+
+**Query 12.** Requiring at least five movies with 1,000 votes selects directors with a stable audience. Park Jun-soo (8 movies, mean 8.36), Humayun Ahmed (5, 8.28) and Christopher Nolan (13, 8.18) lead the list. Both thresholds are project choices, and the result describes current ratings of the people credited as directors, not a judgement of their work.
+
+**Query 13.** The directors with a known birth year are concentrated in the 1960s to 1980s (7,865 born in the 1960s, 9,873 in the 1970s and 7,591 in the 1980s). The drop for later decades reflects that younger people have had less time to direct, and the decade counts exclude every director without a known birth year.
+
+**Query 14.** The season columns must be read with care. Long-running programmes such as news bulletins or daily soap operas often have no season number in the source (for example WCSH 6 News has 26,605 episodes and no known season) or a single season for thousands of episodes. The episode count is reliable; the season count only describes the numbers present in IMDb.
+
+**Query 15.** The most frequent leading actors in movies are Matsunosuke Onoe (524 first-billed movies), Mohanlal (295), Brahmanandam (281) and Shin Seong-il (278). The list is dominated by actors with very long careers in prolific national film industries, and it counts movies where the actor is billed first within the loaded top five of each title where the actor is billed first within the loaded top five of each title. It depends on IMDb's billing order, which is not an objective measure of importance.
+
+Results are reproduced by `python -m scripts.run_queries` once the warehouse has been built with the crew, names, episode and principals files. The person identifiers come directly from IMDb, so no person matching is needed.
 
 ## 6. Critical reflection about the advantages and shortcomings with respect to operational databases
 
@@ -610,6 +644,8 @@ The warehouse requires additional storage for source files, intermediate CSVs, d
 
 The analytical model also selects and summarizes information. `originalTitle` is not carried into the warehouse, the catalogue snapshot loses individual title identity, and the ratings source has no individual votes. New questions may therefore require revisiting the raw data or acquiring a different source. Title metadata is not versioned as slowly changing dimensions, and previous rating extracts are not retained by the current refresh process.
 
+The credits enrichment shows the cost side of a bridge: the person bridge alone holds 44,708,621 rows and, with the other tables, takes several gigabytes and a long load. Counts through it overlap and need care, and sparse source attributes (birth year unknown for 3,340,711 of 3,746,861 people, unknown season for 2,119,774 episodes) limit what can be analysed.
+
 Denormalized analytical structures need coordinated loading: title classifications are copied into the rating fact, so ETL and validation must keep them aligned with releases. Direct edits outside the pipeline can violate that alignment even when individual FKs remain valid. The precomputed catalogue snapshot must be regenerated whenever releases change.
 
 Dimensional modelling does not eliminate analytical mistakes. Joining facts at incompatible grains can multiply rows; overlapping genre groups can double-count titles; accumulated votes cannot be added across extracts; and means need clear denominators. These constraints require documentation and disciplined query design as well as database checks.
@@ -624,13 +660,13 @@ These are limits on the conclusions that can be drawn from the sources. A well-f
 
 ## 7. Conclusion
 
-The warehouse integrates the IMDb datasets downloaded on 12/11/2026 into three fact tables sharing four direct dimensions and a genre bridge. The resulting 11,460,001 release facts, _(to be refreshed with the final download)_ catalogue snapshot rows and 1,731,185 rating observations support the original questions. Eleven analytical queries, a reproducible runtime investigation and nine figures provide four main conclusions:
+The warehouse integrates the IMDb datasets downloaded on 27/11/2026 into three fact tables sharing four direct dimensions, a genre bridge and, for the enrichment, a person dimension with a role bridge and an episode table. The resulting 11,510,950 release facts, 424,249 catalogue snapshot rows, 1,736,796 rating observations and 44,708,621 credits support the original questions. Sixteen analytical queries, a reproducible runtime investigation and nine figures provide four main conclusions:
 
-1. **How have recorded releases and genres evolved?** The catalogue contains 44,567 movies released in the 1980s and 170,083 in the 2010s, about **3.82 times as many**. This is growth in recorded catalogue coverage, not a measured worldwide production rate. Genre membership must include mixed combinations: Drama appears in 242,235 movies, but only **48.5%** have Drama alone.
-2. **Are duration differences representative of typical titles?** The apparent **213.21-minute** mean for series starting in the 2000s is dominated by one source record accounting for **76.16%** of the runtime sum. Without that single observation the mean is **50.84 minutes**, while the median is **30 minutes**. The evidence supports reporting distribution and sensitivity measures, rather than concluding that a typical 2000s series is unusually long. The raw-source check establishes where the value came from, not whether its meaning is correct.
-3. **What can be established about series over time?** For 2026, **5,144** recorded known intervals cover the reference year and **187,303** already-started series have unknown end dates. These measures describe different metadata states and cannot be added into an airing total. The model answers interval and missingness questions, but the available source cannot establish actual annual broadcasting activity.
-4. **How representative are the ratings and comparisons?** Ratings cover **15.11%** of eligible titles, with **54.40%** coverage for movies and **10.26%** for episodes. Coverage therefore needs to accompany any mean. A minimum of 1,000 votes changes the 1960s movie mean from **6.03 to 6.61**, but changes the 2010s mean from **6.22 to 6.07**: the selection rule affects cohorts differently and does not remove selection bias.
+1. **How have recorded releases and genres evolved?** The catalogue contains 44,572 movies released in the 1980s and 170,113 in the 2010s, about **3.82 times as many**. This is growth in recorded catalogue coverage, not a measured worldwide production rate. Genre membership must include mixed combinations: Drama appears in 242,502 movies, but only **48.5%** have Drama alone.
+2. **Are duration differences representative of typical titles?** The apparent **213.10-minute** mean for series starting in the 2000s is dominated by one source record accounting for **76.15%** of the runtime sum. Without that single observation the mean is **50.82 minutes**, while the median is **30 minutes**. The evidence supports reporting distribution and sensitivity measures, rather than concluding that a typical 2000s series is unusually long. The raw-source check establishes where the value came from, not whether its meaning is correct.
+3. **What can be established about series over time?** For 2026, **5,419** recorded known intervals cover the reference year and **187,791** already-started series have unknown end dates. These measures describe different metadata states and cannot be added into an airing total. The model answers interval and missingness questions, but the available source cannot establish actual annual broadcasting activity.
+4. **How representative are the ratings and comparisons?** Ratings cover **15.09%** of eligible titles, with **54.44%** coverage for movies and **10.25%** for episodes. Coverage therefore needs to accompany any mean. A minimum of 1,000 votes changes the 1960s movie mean from **6.02 to 6.60**, but changes the 2010s mean from **6.22 to 6.07**: the selection rule affects cohorts differently and does not remove selection bias.
 
-The assignment requirements are supported by declared grains, additive release measures, a semi-additive catalogue stock and conformed dimensions. ETL reconciliation and 28 tests check implementation consistency. The model improves analytical consistency and traceability, while requiring storage, refresh and maintenance effort. It cannot repair missing observations or ambiguous source semantics by itself.
+The assignment requirements are supported by declared grains, additive release measures, a semi-additive catalogue stock and conformed dimensions. ETL reconciliation and 49 tests check implementation consistency. The model improves analytical consistency and traceability, while requiring storage, refresh and maintenance effort. It cannot repair missing observations or ambiguous source semantics by itself.
 
 The next useful steps are to investigate the meaning of extreme source durations, retain dated rating observations when historical analysis is required, and acquire dated episode-level evidence for broadcasting questions. Ratings grouped by release year remain a description of the current extract, not a historical measure of opinion.

@@ -50,10 +50,13 @@ PEOPLE_QUERIES = {
         GROUP BY e.parent_series_id, s.primary_title
         ORDER BY episodes DESC, series LIMIT 20
     """,
-    '15. Most frequent leading actors (billing order 1)': """
+    '15. Most frequent leading actors in movies (billing order 1)': """
         SELECT p.person_name, COUNT(*) AS leading_roles
-        FROM bridge_title_person b JOIN dim_person p USING (person_key)
-        WHERE b.role = 'actor' AND b.billing_order = 1
+        FROM bridge_title_person b
+        JOIN dim_person p USING (person_key)
+        JOIN fact_title_release f ON f.title_id = b.title_id
+        JOIN dim_title_type t ON t.title_type_key = f.title_type_key
+        WHERE b.role = 'actor' AND b.billing_order = 1 AND t.title_type = 'movie'
         GROUP BY p.person_key, p.person_name
         ORDER BY leading_roles DESC, p.person_name LIMIT 20
     """,

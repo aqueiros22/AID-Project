@@ -15,7 +15,8 @@ NAMES = ('nconst\tprimaryName\tbirthYear\tdeathYear\tprimaryProfession\tknownFor
          'nm2\tBob Two\t\\N\t\\N\twriter\ttt1\n'
          'nm5\tEve Five\t1980\t\\N\tactress\ttt1\n')
 PRINCIPALS = ('tconst\tordering\tnconst\tcategory\tjob\tcharacters\n'
-              'tt1\t1\tnm5\tactress\t\\N\t\\N\n')
+              'tt1\t1\tnm5\tactress\t\\N\t\\N\n'
+              'tt4\t1\tnm5\tactress\t\\N\t\\N\n')
 EPISODES = ('tconst\tparentTconst\tseasonNumber\tepisodeNumber\n'
             'tt2\ttt1\t1\t1\ntt3\ttt1\t\\N\t\\N\n')
 
@@ -29,7 +30,8 @@ class PeopleWarehouseTests(unittest.TestCase):
             'tconst\ttitleType\tprimaryTitle\toriginalTitle\tisAdult\tstartYear\tendYear\truntimeMinutes\tgenres\n'
             'tt1\ttvSeries\tShow\tShow\t0\t2020\t\\N\t45\tDrama\n'
             'tt2\ttvEpisode\tPilot\tPilot\t0\t2020\t\\N\t45\tDrama\n'
-            'tt3\ttvEpisode\tSecond\tSecond\t0\t2020\t\\N\t45\tDrama\n', encoding='utf-8')
+            'tt3\ttvEpisode\tSecond\tSecond\t0\t2020\t\\N\t45\tDrama\n'
+            'tt4\tmovie\tFilm\tFilm\t0\t2020\t\\N\t90\tDrama\n', encoding='utf-8')
         (self.root / 'ratings.tsv').write_text('tconst\taverageRating\tnumVotes\ntt1\t8.0\t10000\n')
         (self.root / 'crew.tsv').write_text('tconst\tdirectors\twriters\ntt1\tnm1\tnm1,nm2\n')
         (self.root / 'names.tsv').write_text(NAMES, encoding='utf-8')
@@ -60,12 +62,12 @@ class PeopleWarehouseTests(unittest.TestCase):
         self.assertEqual(conn.execute('SELECT person_name, birth_year FROM dim_person ORDER BY person_key').fetchall(),
                          [('Ada Lovelace', 1815), ('Bob Two', None), ('Eve Five', 1980)])
         self.assertEqual(conn.execute('SELECT role, COUNT(*) FROM bridge_title_person GROUP BY role ORDER BY role').fetchall(),
-                         [('actor', 1), ('director', 1), ('writer', 2)])
+                         [('actor', 2), ('director', 1), ('writer', 2)])
         self.assertEqual(conn.execute('SELECT title_id, season_number, episode_number FROM title_episode ORDER BY title_id').fetchall(),
                          [('tt2', 1, 1), ('tt3', None, None)])
         report = json.loads(conn.execute('SELECT source_report_json FROM warehouse_metadata').fetchone()[0])
         counts = validate_warehouse(conn, report, minimum_release_facts=1)['row_counts']
-        self.assertEqual((counts['dim_person'], counts['bridge_title_person'], counts['title_episode']), (3, 4, 2))
+        self.assertEqual((counts['dim_person'], counts['bridge_title_person'], counts['title_episode']), (3, 5, 2))
 
     def test_constraints_are_enforced(self):
         self.run_all()
@@ -99,7 +101,7 @@ class PeopleWarehouseTests(unittest.TestCase):
         self.assertEqual(len(results), 5)
         self.assertEqual(results['14. Seasons and episodes per series (episodes with known numbers)'],
                          [('Show', 2, 1, 1)])
-        self.assertEqual(results['15. Most frequent leading actors (billing order 1)'], [('Eve Five', 1)])
+        self.assertEqual(results['15. Most frequent leading actors in movies (billing order 1)'], [('Eve Five', 1)])
 
     def test_people_queries_run_on_an_empty_people_model(self):
         self.run_all(people=False, episodes=False)
