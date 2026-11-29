@@ -97,7 +97,7 @@ def add_crew(output, crew_source, names_source, download_date, *,
 
     counts = dict(crew_source_rows=0, crew_rows_without_eligible_title=0,
                   duplicate_credits_ignored=0, credits_without_person_record=0,
-                  person_source_rows=0)
+                  person_source_rows=0, person_rows_without_name=0)
     cast_counts = dict(principals_source_rows=0, principals_rows_other_categories=0,
                        principals_rows_beyond_billing_limit=0,
                        principals_rows_without_eligible_title=0,
@@ -181,7 +181,10 @@ def add_crew(output, crew_source, names_source, download_date, *,
                 if key not in needed:
                     continue
                 if not name or name in UNKNOWN:
-                    raise ValueError('Person without name: ' + person)
+                    # Real IMDb data has a few nameless records; their credits are dropped
+                    # in pass 3 and counted as credits without a person record.
+                    counts['person_rows_without_name'] += 1
+                    continue
                 if birth in UNKNOWN:
                     birth, birth_unknown = '', birth_unknown + 1
                 elif not (birth.isascii() and birth.isdigit() and 1 <= int(birth) <= 9999):

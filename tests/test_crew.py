@@ -115,13 +115,23 @@ class CrewTests(unittest.TestCase):
     def test_invalid_names_are_rejected(self):
         for label, text in {
             'duplicate person': NAMES_HEADER + 'nm1\tAda\t1815\t\\N\tx\tx\nnm1\tAda\t1815\t\\N\tx\tx\n',
-            'missing name': NAMES_HEADER + 'nm1\t\\N\t1815\t\\N\tx\tx\n',
             'columns': 'nconst\tprimaryName\nnm1\tAda\n',
         }.items():
             with self.subTest(label):
                 self.names.write_text(text, encoding='utf-8')
                 with self.assertRaises(ValueError):
                     self.run_build()
+
+    def test_person_without_name_is_skipped_and_counted(self):
+        for blank in ('\\N', ''):
+            with self.subTest(blank=blank):
+                self.names.write_text(
+                    NAMES_HEADER + f'nm1\t{blank}\t1815\t\\N\tx\tx\n'
+                    + 'nm2\tBob Two\t\\N\t\\N\tx\tx\n', encoding='utf-8')
+                report = self.run_build()
+                self.assertEqual(report['person_rows_without_name'], 1)
+                self.assertEqual([r['person_key'] for r in read(self.output / 'dim_person.csv')], ['2'])
+                self.assertNotIn('1', {r['person_key'] for r in read(self.output / 'bridge_title_person.csv')})
 
     def test_download_date_must_be_iso(self):
         with self.assertRaises(ValueError):
