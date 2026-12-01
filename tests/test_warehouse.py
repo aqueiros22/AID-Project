@@ -98,10 +98,20 @@ class WarehouseTests(unittest.TestCase):
         self.assertEqual(conn.execute('''
             SELECT SUM(new_title_count), SUM(CASE WHEN year_key = 2021 THEN cumulative_title_count END)
             FROM fact_catalog_year_snapshot''').fetchone(), (3, 3))
-        pair = conn.execute('SELECT * FROM bridge_genre_set_genre LIMIT 1').fetchone()
-        for values in (pair, (pair[0], 9999)):
+        self.assertIsNone(conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'dim_genre_set'").fetchone())
+        self.assertAlmostEqual(conn.execute('''
+            SELECT SUM(f.title_count * b.weight)
+            FROM fact_title_release f JOIN bridge_genre b USING (genre_group_id)
+        ''').fetchone()[0], 3)
+        self.assertFalse(any(column[5] for column in conn.execute('PRAGMA table_info(bridge_genre)')))
+        pair = conn.execute('SELECT * FROM bridge_genre LIMIT 1').fetchone()
+        for values in (pair, (pair[0], 9999, pair[2])):
             with self.assertRaises(sqlite3.IntegrityError):
-                conn.execute('INSERT INTO bridge_genre_set_genre VALUES (?, ?)', values)
+                conn.execute('INSERT INTO bridge_genre VALUES (?, ?, ?)', values)
+        conn.execute('UPDATE bridge_genre SET weight = weight / 2')
+        with self.assertRaisesRegex(ValueError, 'weights must split each group equally'):
+            validate_warehouse(conn, self.report, minimum_release_facts=1)
         conn.rollback()
 
     def test_failed_rebuild_keeps_previous_database(self):

@@ -14,9 +14,9 @@ def genre_filter(genres):
     # even when a title matches more than one of the selected genres.
     return f'''EXISTS (
         SELECT 1
-        FROM bridge_genre_set_genre b
+        FROM bridge_genre b
         JOIN dim_genre g ON g.genre_key = b.genre_key
-        WHERE b.genre_set_key = f.genre_set_key
+        WHERE b.genre_group_id = f.genre_group_id
           AND g.genre COLLATE NOCASE IN ({placeholders})
     )''', genres
 
@@ -24,9 +24,15 @@ def genre_filter(genres):
 def find_titles_by_genres(conn, genres, limit=20):
     predicate, params = genre_filter(genres)
     return conn.execute(f'''
-        SELECT f.title_id, f.primary_title, f.year_key, s.genre_set
+        SELECT f.title_id, f.primary_title, f.year_key, (
+            SELECT GROUP_CONCAT(genre, ',') FROM (
+                SELECT g.genre FROM bridge_genre b
+                JOIN dim_genre g USING (genre_key)
+                WHERE b.genre_group_id = f.genre_group_id
+                ORDER BY g.genre COLLATE BINARY
+            )
+        )
         FROM fact_title_release f
-        JOIN dim_genre_set s ON s.genre_set_key = f.genre_set_key
         WHERE {predicate}
         ORDER BY f.year_key DESC, f.title_id
         LIMIT ?

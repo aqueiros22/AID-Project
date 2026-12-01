@@ -29,7 +29,7 @@ RATING_QUERIES = {
                SUM(CASE WHEN r.num_votes >= 1000 THEN 1 ELSE 0 END) AS movies_1000_votes,
                ROUND(AVG(CASE WHEN r.num_votes >= 1000 THEN r.average_rating END), 2) AS mean_1000_votes
         FROM fact_title_release f JOIN dim_title_type t USING (title_type_key)
-        JOIN bridge_genre_set_genre b USING (genre_set_key)
+        JOIN bridge_genre b USING (genre_group_id)
         JOIN dim_genre g USING (genre_key)
         LEFT JOIN fact_title_rating_snapshot r ON r.title_id = f.title_id
         WHERE t.title_type = 'movie' AND g.genre <> 'Unknown'
@@ -57,7 +57,7 @@ def generate_rating_plots(conn, media):
     bars = ax.barh([r[0] for r in rows], [r[3] for r in rows], color='#267b83')
     ax.bar_label(bars, fmt='%.1f%%', padding=3)
     ax.set(xlabel='Titles with a rating (%)', xlim=(0, 110),
-           title='Rating coverage by title type — IMDb download 12 November 2026')
+           title='Rating coverage by title type — IMDb download 30 November 2026')
     fig.tight_layout(); fig.savefig(media / '7_rating_coverage.png'); plt.close(fig)
     rows = conn.execute(list(RATING_QUERIES.values())[1]).fetchall()
     fig, ax = plt.subplots(figsize=(9, 5))

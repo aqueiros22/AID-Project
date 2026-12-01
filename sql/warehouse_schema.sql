@@ -1,6 +1,6 @@
 -- SQLite 3.37+; strict physical types. Dates are ISO-8601 TEXT.
 PRAGMA foreign_keys = ON;
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;
 
 CREATE TABLE dim_year (
     year_key INTEGER PRIMARY KEY CHECK (year_key BETWEEN 1 AND 9999),
@@ -15,11 +15,6 @@ CREATE TABLE dim_title_type (
     title_type TEXT NOT NULL UNIQUE CHECK (length(title_type) > 0)
 ) STRICT;
 
-CREATE TABLE dim_genre_set (
-    genre_set_key INTEGER PRIMARY KEY CHECK (genre_set_key > 0),
-    genre_set TEXT NOT NULL UNIQUE CHECK (length(genre_set) > 0)
-) STRICT;
-
 CREATE TABLE dim_audience (
     audience_key INTEGER PRIMARY KEY CHECK (audience_key > 0),
     audience TEXT NOT NULL UNIQUE
@@ -31,18 +26,20 @@ CREATE TABLE dim_genre (
     genre TEXT NOT NULL COLLATE NOCASE UNIQUE CHECK (length(genre) > 0)
 ) STRICT;
 
-CREATE TABLE bridge_genre_set_genre (
-    genre_set_key INTEGER NOT NULL REFERENCES dim_genre_set (genre_set_key),
+-- Facts join on genre_group_id, which repeats once per member in the bridge.
+CREATE TABLE bridge_genre (
+    genre_group_id INTEGER NOT NULL CHECK (genre_group_id > 0),
     genre_key INTEGER NOT NULL REFERENCES dim_genre (genre_key),
-    PRIMARY KEY (genre_set_key, genre_key)
-) STRICT, WITHOUT ROWID;
+    weight REAL NOT NULL CHECK (weight > 0 AND weight <= 1),
+    UNIQUE (genre_group_id, genre_key)
+) STRICT;
 
 CREATE TABLE fact_title_release (
     title_id TEXT PRIMARY KEY NOT NULL CHECK (length(title_id) > 0),
     primary_title TEXT NOT NULL,
     year_key INTEGER NOT NULL REFERENCES dim_year (year_key),
     title_type_key INTEGER NOT NULL REFERENCES dim_title_type (title_type_key),
-    genre_set_key INTEGER NOT NULL REFERENCES dim_genre_set (genre_set_key),
+    genre_group_id INTEGER NOT NULL CHECK (genre_group_id > 0),
     audience_key INTEGER NOT NULL REFERENCES dim_audience (audience_key),
     title_count INTEGER NOT NULL CHECK (title_count = 1),
     runtime_minutes INTEGER NOT NULL CHECK (runtime_minutes >= 0),
@@ -81,11 +78,11 @@ END;
 CREATE TABLE fact_catalog_year_snapshot (
     year_key INTEGER NOT NULL REFERENCES dim_year (year_key),
     title_type_key INTEGER NOT NULL REFERENCES dim_title_type (title_type_key),
-    genre_set_key INTEGER NOT NULL REFERENCES dim_genre_set (genre_set_key),
+    genre_group_id INTEGER NOT NULL CHECK (genre_group_id > 0),
     audience_key INTEGER NOT NULL REFERENCES dim_audience (audience_key),
     new_title_count INTEGER NOT NULL CHECK (new_title_count >= 0),
     cumulative_title_count INTEGER NOT NULL CHECK (cumulative_title_count > 0),
-    PRIMARY KEY (year_key, title_type_key, genre_set_key, audience_key),
+    PRIMARY KEY (year_key, title_type_key, genre_group_id, audience_key),
     CHECK (cumulative_title_count >= new_title_count)
 ) STRICT, WITHOUT ROWID;
 
@@ -103,7 +100,7 @@ CREATE TABLE fact_title_rating_snapshot (
     title_id TEXT PRIMARY KEY NOT NULL CHECK (length(title_id) > 0),
     year_key INTEGER NOT NULL REFERENCES dim_year,
     title_type_key INTEGER NOT NULL REFERENCES dim_title_type,
-    genre_set_key INTEGER NOT NULL REFERENCES dim_genre_set,
+    genre_group_id INTEGER NOT NULL CHECK (genre_group_id > 0),
     audience_key INTEGER NOT NULL REFERENCES dim_audience,
     average_rating REAL NOT NULL CHECK (average_rating BETWEEN 1 AND 10),
     num_votes INTEGER NOT NULL CHECK (num_votes > 0),

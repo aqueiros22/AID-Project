@@ -11,7 +11,8 @@ def main():
     if diagnostics['source_provenance']['sha256'] != report['source_provenance']['sha256']:
         raise ValueError('Runtime diagnostics use a different source; rerun scripts.runtime_diagnostics')
     total, rated = report['release_facts'], report['rating_facts']
-    lines = ['# Data analysis — IMDb download 12 November 2026', '',
+    download_date = report['source_provenance']['download_date']
+    lines = [f'# Data analysis — IMDb download {download_date}', '',
              'Generated from the current ETL controls and executed warehouse queries. '
              'All ratings refer to the current snapshot, with one row per rated title; 2026 and the 2020s are incomplete. '
              'Download date and source hash are ETL provenance, not a dimensional axis; '

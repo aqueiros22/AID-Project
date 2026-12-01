@@ -23,7 +23,7 @@ This README follows the seven parts of the assignment and serves as the basis fo
 >
 > **Status (29/11)**
 >
-> - `enriquecer-modelo` has been merged with `main`; the schema `user_version` is now **6** and the full pipeline has been run on the IMDb files downloaded on **27/11/2026** (basics, ratings, crew, names, episode and principals). All figures in this README refer to that download.
+> - `enriquecer-modelo` has been merged with `main`; the schema `user_version` is now **6** and the full pipeline has been run on the IMDb files downloaded on **27/11/2026** (basics, ratings, crew, names, episode and principals). The current analysis uses the 30/11/2026 download.
 > - `docs/Data_Analysis.md`, `data/runtime_diagnostics.json` and the runtime figures of section 5.2 were regenerated with the 27/11 download. `media/dimensional_model.svg/.pdf` still need Graphviz (`python -m scripts.model_diagram`) to include the new tables.
 > - Ask the professor whether the catalogue snapshot is the aggregation intended in suggestion 2. A similar year-end catalogue fact existed before `73866ba`.
 >
@@ -53,19 +53,20 @@ Three analytical processes define the scope: counting titles by release/start ye
 
 These questions concern the titles present in the datasets, not all worldwide audiovisual production. The sources do not contain revenue, viewing figures, individual votes or dated broadcasting events. A vote count is not a count of viewers, and a missing series end year does not establish that a series is still airing.
 
-The project uses `title.basics.tsv` and `title.ratings.tsv`, downloaded from IMDb on **27 November 2026 (27/11/2026)**, together with `title.crew.tsv`, `name.basics.tsv`, `title.episode.tsv` and `title.principals.tsv` (directors, writers, cast, seasons and episodes). Eligible titles have a numeric start year between 1 and the configured cutoff, currently 2026. Section 4 explains source selection and exclusion rules.
+All six datasets used in the current warehouse were downloaded from IMDb on **30 November 2026 (30/11/2026)**: `title.basics.tsv`, `title.ratings.tsv`, `title.crew.tsv`, `name.basics.tsv`, `title.episode.tsv` and `title.principals.tsv`. Eligible titles have a numeric start year between 1 and the configured cutoff, currently 2026. Section 4 explains source selection and exclusion rules.
 
 ### 1.2. Mapping to assignment requirements
 
 | Requirement | Implementation and evidence |
 | --- | --- |
-| More than 10,000 facts | `fact_title_release` contains **11,510,950** eligible title records. |
+| Subject approval | The professor approved the IMDb dimensional analysis topic. |
+| More than 10,000 facts | `fact_title_release` contains **11,518,166** eligible title records. |
 | At least one additive measure | Release `title_count`, `runtime_minutes` and `runtime_known_count` can be summed across disjoint title groups. |
-| Aggregated facts or snapshots with a semi-additive measure | `fact_catalog_year_snapshot` is an aggregate periodic snapshot with **424,249** rows. Its `cumulative_title_count` (year-end stock) is additive across disjoint categories within a year, but not across years. |
-| At least four dimensions, including time | Year, title type, genre combination and adult-content flag are directly referenced by all three facts. |
+| Aggregated facts or snapshots with a semi-additive measure | `fact_catalog_year_snapshot` is an aggregate periodic snapshot with **424,288** rows. Its `cumulative_title_count` (year-end stock) is additive across disjoint categories within a year, but not across years. |
+| At least four dimensions, including time | All three facts share year, title type, audience, and individual genre through the bridge. |
 | Dimensions shared by the analytical processes | The same conformed dimensions and genre membership bridge are reused across facts. |
-| Additional ratings analysis | `fact_title_rating_snapshot` contains **1,736,796** rated-title observations with one row per eligible rated title in the current snapshot. |
-| Enrichment with IMDb data (professor feedback) | `dim_person` (**3,746,861** people), `bridge_title_person` (**44,708,621** director, writer and top-five actor credits) and `title_episode` (**8,774,744** episodes with series, season and episode number). |
+| Additional ratings analysis | `fact_title_rating_snapshot` contains **1,737,766** rated-title observations with one row per eligible rated title in the current snapshot. |
+| Enrichment with IMDb data (professor feedback) | `dim_person` (**3,747,742** people), `bridge_title_person` (**44,730,443** director, writer and top-five actor credits) and `title_episode` (**8,780,642** episode-to-series links, with season and episode numbers where available). |
 
 The model contains three fact tables. The genre bridge, the title-person bridge, `title_episode` and `warehouse_metadata` support relationships and provenance respectively; neither is an additional fact table.
 
@@ -73,11 +74,11 @@ The model contains three fact tables. The genre bridge, the title-person bridge,
 
 ### 2.1. Dimensional bus matrix
 
-| Process / fact table | Year role | Title type | Genre combination | Adult flag | Individual genre |
-| --- | --- | --- | --- | --- | --- |
-| `fact_title_release` | Release/start | X | X | X | Via bridge |
-| `fact_catalog_year_snapshot` | Reference year (year-end) | X | X | X | Via bridge |
-| `fact_title_rating_snapshot` | Release/start | X | X | X | Via bridge |
+| Process / fact table | Year role | Title type | Adult flag | Genre |
+| --- | --- | --- | --- | --- |
+| `fact_title_release` | Release/start | X | X | Via bridge |
+| `fact_catalog_year_snapshot` | Reference year (year-end) | X | X | Via bridge |
+| `fact_title_rating_snapshot` | Release/start | X | X | Via bridge |
 
 All three fact tables use conformed category dimensions. A year key has a different analytical role in the catalogue snapshot (the reference year-end). The same genre bridge supports all three processes. Series interval questions are answered from the release fact, which carries each series' end metadata, so no separate series fact duplicates the title population.
 
@@ -87,9 +88,8 @@ All three fact tables use conformed category dimensions. A year key has a differ
 | --- | --- | --- |
 | `dim_year`: one calendar year | PK `year_key`; `year`, `decade`, `century`, `snapshot_date` | Continuous years from first eligible title through cutoff. `snapshot_date` is a conventional 31 December label, not an observed state on that day. |
 | `dim_title_type`: one source type | PK `title_type_key`; `title_type` | Movies, episodes, series and other types are kept distinct. |
-| `dim_genre_set`: one normalized combination | PK `genre_set_key`; `genre_set` | Sorted, deduplicated labels; unknown combinations become `Unknown`. |
 | `dim_genre`: one individual genre | PK `genre_key`; `genre` | Supports membership searches including mixed combinations. |
-| `bridge_genre_set_genre`: combination x genre | Composite PK/FKs `genre_set_key`, `genre_key` | One membership per genre. This is a relationship table, not a fact table. |
+| `bridge_genre`: group x genre | Join key `genre_group_id`, FK `genre_key`, `weight` | The pair (`genre_group_id`, `genre_key`) is unique. Each genre receives an equal share of its group. |
 | `dim_person`: one person credited on an eligible title | PK `person_key` (numeric part of the IMDb `nconst`); `nconst`, `person_name`, `birth_year` (NULL when unknown) | Directors, writers and top-five billed actors. Birth year is missing for most people and is never estimated. |
 | `bridge_title_person`: title x person x role | Composite PK `title_id`, `person_key`, `role`; FKs to the release fact and `dim_person`; `billing_order` | `role` is `director`, `writer` or `actor`. `billing_order` (1 = first billed) is set only for actors. It is a many-to-many relationship table, not a fact table. |
 | `dim_audience`: one adult-flag category | PK `audience_key`; `audience` | `Not adult-flagged`, `Adult-flagged`, `Unknown`; not an age certification. |
@@ -100,7 +100,7 @@ Category surrogate keys are integers assigned by ETL. Year is a natural integer 
 
 ### 2.3. Facts dictionary
 
-**`fact_title_release`** has one row per eligible title, keyed by `title_id` (IMDb `tconst`, a degenerate identifier). It retains `primary_title`, and FKs to year, type, genre combination and audience. Measures:
+**`fact_title_release`** has one row per eligible title, keyed by `title_id` (IMDb `tconst`, a degenerate identifier). It retains `primary_title`, FKs to year, type and audience, and the genre group ID. Measures:
 
 - `title_count = 1`: additive across disjoint title groups.
 - `runtime_minutes`: positive known duration, or zero as an additive placeholder.
@@ -114,14 +114,14 @@ Two non-additive attributes describe series ends (`tvSeries` and `tvMiniSeries` 
 
 Annual series interval measures are evaluated in queries from these attributes. A known interval covers a reference year when `year_key <= year <= end_year`; an unknown end only says the series had started by that year. The two counts are never added into an airing total, and summing them over years counts reporting-year memberships, not distinct series. Missing end year does **not** establish ongoing broadcasting.
 
-**`fact_catalog_year_snapshot`** is an aggregate periodic snapshot with one row per reference year x type x genre combination x audience, with those four FKs as its composite PK. Every title type contributes. Once a category has its first title, it has a row in every later year through the cutoff, so the stock is available for any year. Measures:
+**`fact_catalog_year_snapshot`** is an aggregate periodic snapshot with one row per reference year x type x genre combination x audience, with those four keys as its composite PK. Every title type contributes. Once a category has its first title, it has a row in every later year through the cutoff, so the stock is available for any year. Measures:
 
 - `new_title_count`: eligible titles whose start year is the reference year (a flow). **Additive** across categories and across years.
 - `cumulative_title_count`: eligible titles with a start year up to the reference year (the year-end stock). **Semi-additive**: additive across disjoint categories within one year, never across years, since a title remains in every later stock.
 
 The stock is reconstructed from current metadata: it describes the titles of this extract by start year, not what IMDb listed at each past year-end.
 
-**`fact_title_rating_snapshot`** has one row per eligible rated title in the current snapshot, with PK `title_id`. It directly references release/start year, type, genre combination and audience dimensions. Each refresh replaces the snapshot rather than appending observations. It carries:
+**`fact_title_rating_snapshot`** has one row per eligible rated title in the current snapshot, with PK `title_id`. It references the release/start year, type and audience dimensions and carries the genre group ID. Each refresh replaces the snapshot rather than appending observations. It carries:
 
 | Measure | Meaning | Aggregation |
 | --- | --- | --- |
@@ -135,11 +135,11 @@ The dictionaries describe the implemented [SQL schema](sql/warehouse_schema.sql)
 
 | Fact | Primary key | Direct foreign keys | Additional attributes |
 | --- | --- | --- | --- |
-| `fact_title_release` | `title_id` (TEXT) | `year_key`, `title_type_key`, `genre_set_key`, `audience_key` | `primary_title`, `series_end_status` (TEXT); `end_year` (INTEGER) |
-| `fact_catalog_year_snapshot` | All four dimension keys together | `year_key`, `title_type_key`, `genre_set_key`, `audience_key` | None |
-| `fact_title_rating_snapshot` | `title_id` (TEXT) | `year_key`, `title_type_key`, `genre_set_key`, `audience_key` | None |
+| `fact_title_release` | `title_id` (TEXT) | `year_key`, `title_type_key`, `genre_group_id`, `audience_key` | `primary_title`, `series_end_status` (TEXT); `end_year` (INTEGER) |
+| `fact_catalog_year_snapshot` | All four category keys together | `year_key`, `title_type_key`, `genre_group_id`, `audience_key` | None |
+| `fact_title_rating_snapshot` | `title_id` (TEXT) | `year_key`, `title_type_key`, `genre_group_id`, `audience_key` | None |
 
-Each FK references the same-named key in its dimension. The genre bridge has two integer FKs, which together form its PK. The ratings file SHA-256 and download date are stored in `ratings_provenance` in the ETL validation report, also embedded in `warehouse_metadata.source_report_json`. This load-level provenance is separate from the release/start year and is not a dimension.
+All three facts join directly to `bridge_genre` on `genre_group_id`. The bridge references `dim_genre` on `genre_key`. SQLite validates the group links during warehouse loading because the bridge can contain multiple rows per group ID. The ratings file SHA-256 and download date are stored in `ratings_provenance` in the ETL validation report, also embedded in `warehouse_metadata.source_report_json`. This load-level provenance is separate from the release/start year and is not a dimension.
 
 | Measure | Physical type | Classification | Correct use |
 | --- | --- | --- | --- |
@@ -176,10 +176,6 @@ erDiagram
         INTEGER title_type_key PK
         TEXT title_type UK
     }
-    dim_genre_set {
-        INTEGER genre_set_key PK
-        TEXT genre_set UK
-    }
     dim_audience {
         INTEGER audience_key PK
         TEXT audience UK
@@ -188,16 +184,17 @@ erDiagram
         INTEGER genre_key PK
         TEXT genre UK
     }
-    bridge_genre_set_genre {
-        INTEGER genre_set_key PK, FK
-        INTEGER genre_key PK, FK
+    bridge_genre {
+        INTEGER genre_group_id "Join key"
+        INTEGER genre_key FK
+        REAL weight
     }
     fact_title_release {
         TEXT title_id PK
         TEXT primary_title
         INTEGER year_key FK
         INTEGER title_type_key FK
-        INTEGER genre_set_key FK
+        INTEGER genre_group_id
         INTEGER audience_key FK
         INTEGER title_count
         INTEGER runtime_minutes
@@ -208,7 +205,7 @@ erDiagram
     fact_catalog_year_snapshot {
         INTEGER year_key PK, FK
         INTEGER title_type_key PK, FK
-        INTEGER genre_set_key PK, FK
+        INTEGER genre_group_id PK
         INTEGER audience_key PK, FK
         INTEGER new_title_count
         INTEGER cumulative_title_count
@@ -217,7 +214,7 @@ erDiagram
         TEXT title_id PK
         INTEGER year_key FK
         INTEGER title_type_key FK
-        INTEGER genre_set_key FK
+        INTEGER genre_group_id
         INTEGER audience_key FK
         REAL average_rating
         INTEGER num_votes
@@ -241,24 +238,23 @@ erDiagram
         INTEGER season_number
         INTEGER episode_number
     }
-    dim_genre_set ||--o{ bridge_genre_set_genre : "genre_set_key"
-    dim_genre ||--o{ bridge_genre_set_genre : "genre_key"
-    dim_year ||..o{ fact_title_release : "year_key"
-    dim_title_type ||..o{ fact_title_release : "title_type_key"
-    dim_genre_set ||..o{ fact_title_release : "genre_set_key"
-    dim_audience ||..o{ fact_title_release : "audience_key"
-    dim_year ||--o{ fact_catalog_year_snapshot : "year_key"
-    dim_title_type ||--o{ fact_catalog_year_snapshot : "title_type_key"
-    dim_genre_set ||--o{ fact_catalog_year_snapshot : "genre_set_key"
-    dim_audience ||--o{ fact_catalog_year_snapshot : "audience_key"
-    dim_year ||..o{ fact_title_rating_snapshot : "year_key"
-    dim_title_type ||..o{ fact_title_rating_snapshot : "title_type_key"
-    dim_genre_set ||..o{ fact_title_rating_snapshot : "genre_set_key"
-    dim_audience ||..o{ fact_title_rating_snapshot : "audience_key"
-    fact_title_release ||--o{ bridge_title_person : "title_id"
-    dim_person ||--o{ bridge_title_person : "person_key"
-    fact_title_release ||--o{ title_episode : "title_id"
-    fact_title_release ||..o{ title_episode : "parent_series_id"
+    bridge_genre }o..|| dim_genre : "genre_key"
+    fact_title_release }o..|| dim_year : "year_key"
+    fact_title_release }o..|| dim_title_type : "title_type_key"
+    fact_title_release }o..|{ bridge_genre : "genre_group_id"
+    fact_title_release }o..|| dim_audience : "audience_key"
+    fact_catalog_year_snapshot }o--|| dim_year : "year_key"
+    fact_catalog_year_snapshot }o--|| dim_title_type : "title_type_key"
+    fact_catalog_year_snapshot }o..|{ bridge_genre : "genre_group_id"
+    fact_catalog_year_snapshot }o--|| dim_audience : "audience_key"
+    fact_title_rating_snapshot }o..|| dim_year : "year_key"
+    fact_title_rating_snapshot }o..|| dim_title_type : "title_type_key"
+    fact_title_rating_snapshot }o..|{ bridge_genre : "genre_group_id"
+    fact_title_rating_snapshot }o..|| dim_audience : "audience_key"
+    bridge_title_person }o--|| fact_title_release : "title_id"
+    bridge_title_person }o--|| dim_person : "person_key"
+    title_episode }o--|| fact_title_release : "title_id"
+    title_episode }o..|| fact_title_release : "parent_series_id"
 ```
 
 **Diagram notation.** `PK` marks a primary-key column, `FK` a foreign key and `UK` a unique attribute. All four `PK, FK` columns of `fact_catalog_year_snapshot` together form its composite PK; the two bridge columns likewise form one composite PK. Each fact or bridge row references **exactly one** parent dimension member; a dimension member may be referenced by **zero or many** rows (`1 : 0..N`). Solid relationships identify children through a parent key; dashed relationships use FKs outside the child's PK. These cardinalities describe the physical schema.
@@ -274,7 +270,7 @@ For the report, download the [vector diagram (SVG)](media/dimensional_model.svg)
 
 **Title identity.** `title_id` retains IMDb's `tconst` as a degenerate identifier. There is no separate `dim_title` in this implementation. `primary_title` is retained in the release fact for readable search and ranking results. Ratings use the shared identifier to retrieve the title name with at most one current rating per title.
 
-**Multiple genres.** Each title references one normalized genre combination. A bridge connects that combination to individual genres, so a Comedy search includes Comedy,Romance. Summing exact combinations is safe because they are disjoint; summing individual-genre groups can count the same title more than once. The bridge is stored once per combination and genre rather than once per title and genre.
+**Multiple genres.** Each title references one normalized genre combination. A bridge connects that combination to individual genres, so a Comedy search includes Comedy,Romance. The bridge stores one row per distinct genre in each combination. Its weight is 1 divided by the number of genres in the group. A group with three genres stores 1/3 per genre, which displays as 0.33 at two decimal places. For allocated counts, use `SUM(f.title_count * b.weight)` after joining the release fact to the bridge. Membership counts still count a title once in each matching genre.
 
 **Missing information.** Unknown genre combinations and adult flags have explicit labels when encountered. Missing ratings create no rating fact and are not replaced with zero. For runtime, the zero placeholder is paired with a known-value indicator, so it does not enter the mean as a real zero-minute duration.
 
@@ -298,7 +294,7 @@ These annual rows reconstruct the catalogue from the current extract. They are n
 
 The persistent SQLite schema uses `STRICT` tables, PKs, FKs and CHECK constraints. CHECK constraints tie `end_year` to a `known` status, and triggers allow series end metadata only on `tvSeries` and `tvMiniSeries` releases. Indexes support filtering releases by type/year, genre combination and series end status, the catalogue snapshot by genre combination, and reverse genre membership lookups. Constraints and load-time reconciliation establish structural consistency; they do not prove the factual accuracy of source metadata.
 
-`warehouse_metadata` stores the ETL provenance and validation results. Schema version 6 prevents an older database (with the former series snapshot or without the credits and episodes tables) from being silently used with the current model. These physical choices support the implementation but do not change the grain or meaning of the facts.
+`warehouse_metadata` stores the ETL provenance and validation results. Schema version 7 introduces the direct fact-to-bridge genre relationships and the genre allocation weights. These physical choices support the implementation but do not change the grain or meaning of the facts.
 
 ## 4. Data sources selection. Extraction, transformation and loading.
 
@@ -313,7 +309,7 @@ The persistent SQLite schema uses `STRICT` tables, PKs, FKs and CHECK constraint
 | `title.principals.tsv` | `tconst`, `ordering`, `nconst`, `category` | Billing order of actors and actresses (first five kept). |
 | `title.episode.tsv` | `tconst`, `parentTconst`, `seasonNumber`, `episodeNumber` | Series, season and episode of each episode. |
 
-The datasets were downloaded manually from **IMDb on 27/11/2026** and decompressed into `data/raw/` (IMDb only serves its current version, so an earlier 12/11 download of basics and ratings was replaced by the final one):
+The datasets were downloaded manually from **IMDb on 30/11/2026** and decompressed into `data/raw/` (IMDb only serves its current version, so an earlier 12/11 download of basics and ratings was replaced by the final one):
 
 - [IMDb dataset documentation](https://data.imdb.com/non-commercial-datasets/).
 - [title.basics.tsv.gz](https://datasets.imdbws.com/title.basics.tsv.gz).
@@ -331,7 +327,7 @@ The previous professor-provided `data/raw/data.tsv` is retained as a reference. 
 
 The implementation is in [refine_dataset.py](scripts/refine_dataset.py), [ratings_etl.py](scripts/ratings_etl.py) and [build_warehouse.py](scripts/build_warehouse.py).
 
-1. **Acquisition:** datasets downloaded from IMDb on **27/11/2026** and decompressed into `data/raw/` (`title.basics`, `title.ratings`, `title.crew`, `name.basics`, `title.episode`, `title.principals`). No scraping is used.
+1. **Acquisition:** datasets downloaded from IMDb on **30/11/2026** and decompressed into `data/raw/` (`title.basics`, `title.ratings`, `title.crew`, `name.basics`, `title.episode`, `title.principals`). No scraping is used.
 2. **Extraction:** read UTF-8 TSV with literal tabs and no CSV quote interpretation. Check mandatory columns and malformed records. Preserve source hashes, sizes, URLs and download date.
 3. **Title transformation:** retain numeric start years from 1 through cutoff (default 2026). Count missing, malformed and out-of-range years separately. Preserve all eligible types. Normalize genre combinations and adult flags; distinguish missing and invalid/nonpositive runtimes.
 4. **Series and catalogue transformation:** classify each series end as known, unknown or invalid and store it on the release; ends after the cutoff are kept. Count new titles per start year and category and accumulate them into the year-end catalogue stock through the cutoff.
@@ -340,9 +336,9 @@ The implementation is in [refine_dataset.py](scripts/refine_dataset.py), [rating
 7. **Publication:** write to a staging directory and roll back ordinary publication failures. Failed rating validation also leaves previously published outputs intact.
 8. **Loading:** create a temporary SQLite database with PKs, FKs, STRICT types and CHECK constraints; load dimensions, all three facts, `dim_person`, `bridge_title_person` and `title_episode` (the last three only when their sources were used); create indexes; validate integrity, row counts, measures, genre memberships, series end metadata, catalogue flows and stocks, rating/release alignment and credit role counts. Publish by atomic replacement only after successful validation.
 
-`warehouse_metadata` stores build time, ETL report and validation results. It is operational metadata, not a dimensional fact table. Schema version **6** prevents an old database from being queried as the new model. Snapshot semantics are version 3 (catalogue snapshot; series end metadata on the release fact).
+`warehouse_metadata` stores build time, ETL report and validation results. It is operational metadata, not a dimensional fact table. Schema version **7** requires the weighted genre bridge. Snapshot semantics are version 3 (catalogue snapshot; series end metadata on the release fact).
 
-Refreshes rebuild the complete warehouse. The rating PK enforces one row per title; the current snapshot is replaced on refresh and historical ratings are not retained. Changes to category metadata are not tracked as slowly changing dimensions. Missing dates and future years are reported rather than invented. 2026 is incomplete at acquisition, and records in that year need not have been released by 27 November.
+Refreshes rebuild the complete warehouse. The rating PK enforces one row per title; the current snapshot is replaced on refresh and historical ratings are not retained. Changes to category metadata are not tracked as slowly changing dimensions. Missing dates and future years are reported rather than invented. 2026 is incomplete at acquisition, and records in that year need not have been released by 30 November.
 
 ### 4.3. Data-quality controls and current load results
 
@@ -389,7 +385,7 @@ The implementation was validated with 49 tests covering transformation rules, se
 Python 3.11+ and SQLite 3.37+ are required. Matplotlib is needed for figures (`python -m pip install matplotlib`); the remaining pipeline uses the standard library.
 
 ```powershell
-python -m scripts.refine_dataset --cutoff-year 2026 --download-date 2026-11-27
+python -m scripts.refine_dataset --cutoff-year 2026 --download-date 2026-11-30
 python -m scripts.build_warehouse
 python -m scripts.run_queries
 python -m scripts.runtime_diagnostics
@@ -660,12 +656,12 @@ These are limits on the conclusions that can be drawn from the sources. A well-f
 
 ## 7. Conclusion
 
-The warehouse integrates the IMDb datasets downloaded on 27/11/2026 into three fact tables sharing four direct dimensions, a genre bridge and, for the enrichment, a person dimension with a role bridge and an episode table. The resulting 11,510,950 release facts, 424,249 catalogue snapshot rows, 1,736,796 rating observations and 44,708,621 credits support the original questions. Sixteen analytical queries, a reproducible runtime investigation and nine figures provide four main conclusions:
+The warehouse integrates the IMDb datasets downloaded on 30/11/2026 into three fact tables that share year, title type, audience and genre. Each fact joins directly to year, title type and audience, and reaches `dim_genre` through `bridge_genre` on `genre_group_id`. The person dimension, credits bridge and episode table support analyses of credits and series structure. The resulting 11,518,166 release facts, 424,288 catalogue snapshot rows, 1,737,766 rating observations and 44,730,443 credits support the original questions. Sixteen analytical queries, a reproducible runtime investigation and nine figures provide four main conclusions:
 
-1. **How have recorded releases and genres evolved?** The catalogue contains 44,572 movies released in the 1980s and 170,113 in the 2010s, about **3.82 times as many**. This is growth in recorded catalogue coverage, not a measured worldwide production rate. Genre membership must include mixed combinations: Drama appears in 242,502 movies, but only **48.5%** have Drama alone.
-2. **Are duration differences representative of typical titles?** The apparent **213.10-minute** mean for series starting in the 2000s is dominated by one source record accounting for **76.15%** of the runtime sum. Without that single observation the mean is **50.82 minutes**, while the median is **30 minutes**. The evidence supports reporting distribution and sensitivity measures, rather than concluding that a typical 2000s series is unusually long. The raw-source check establishes where the value came from, not whether its meaning is correct.
-3. **What can be established about series over time?** For 2026, **5,419** recorded known intervals cover the reference year and **187,791** already-started series have unknown end dates. These measures describe different metadata states and cannot be added into an airing total. The model answers interval and missingness questions, but the available source cannot establish actual annual broadcasting activity.
-4. **How representative are the ratings and comparisons?** Ratings cover **15.09%** of eligible titles, with **54.44%** coverage for movies and **10.25%** for episodes. Coverage therefore needs to accompany any mean. A minimum of 1,000 votes changes the 1960s movie mean from **6.02 to 6.60**, but changes the 2010s mean from **6.22 to 6.07**: the selection rule affects cohorts differently and does not remove selection bias.
+1. **How have recorded releases and genres evolved?** The catalogue contains 44,575 movies released in the 1980s and 170,119 in the 2010s, about **3.82 times as many**. This is growth in recorded catalogue coverage, not a measured worldwide production rate. Genre membership must include mixed combinations: Drama appears in 242,540 movies, but only **48.5%** have Drama alone.
+2. **Are duration differences representative of typical titles?** The apparent **213.09-minute** mean for series starting in the 2000s is dominated by one source record accounting for **76.15%** of the runtime sum. Without that single observation the mean is **50.82 minutes**, while the median is **30 minutes**. The evidence supports reporting distribution and sensitivity measures, rather than concluding that a typical 2000s series is unusually long. The raw-source check establishes where the value came from, not whether its meaning is correct.
+3. **What can be established about series over time?** For 2026, **5,463** recorded known intervals cover the reference year and **187,870** already-started series have unknown end dates. These measures describe different metadata states and cannot be added into an airing total. The model answers interval and missingness questions, but the available source cannot establish actual annual broadcasting activity.
+4. **How representative are the ratings and comparisons?** Ratings cover **15.09%** of eligible titles, with **54.45%** coverage for movies and **10.25%** for episodes. Coverage therefore needs to accompany any mean. A minimum of 1,000 votes changes the 1960s movie mean from **6.03 to 6.60**, but changes the 2010s mean from **6.22 to 6.07**: the selection rule affects cohorts differently and does not remove selection bias.
 
 The assignment requirements are supported by declared grains, additive release measures, a semi-additive catalogue stock and conformed dimensions. ETL reconciliation and 49 tests check implementation consistency. The model improves analytical consistency and traceability, while requiring storage, refresh and maintenance effort. It cannot repair missing observations or ambiguous source semantics by itself.
 

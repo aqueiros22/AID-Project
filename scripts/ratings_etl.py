@@ -37,13 +37,13 @@ def add_ratings(output, source, extraction_date):
     with (output / 'fact_title_rating_snapshot.csv').open('w', encoding='utf-8', newline='') as handle:
         writer = csv.writer(handle)
         writer.writerow(['title_id', 'year_key', 'title_type_key',
-                         'genre_set_key', 'audience_key', 'average_rating', 'num_votes', 'rated_title_count'])
+                         'genre_group_id', 'audience_key', 'average_rating', 'num_votes', 'rated_title_count'])
         with (output / 'fact_title_release.csv').open(encoding='utf-8', newline='') as releases:
             for row in csv.DictReader(releases):
                 rating = ratings.pop(row['title_id'], None)
                 if rating is not None:
                     writer.writerow([row['title_id'], row['year_key'], row['title_type_key'],
-                                     row['genre_set_key'], row['audience_key'], *rating, 1])
+                                     row['genre_group_id'], row['audience_key'], *rating, 1])
                     matched += 1
                     votes_total += rating[1]
     return dict(rating_facts=matched, rating_source_rows=total,

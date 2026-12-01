@@ -10,8 +10,8 @@ from pathlib import Path
 from scripts.paths import REFINED, SCHEMA, WAREHOUSE
 
 TABLES = (
-    'dim_year', 'dim_title_type', 'dim_genre_set', 'dim_audience', 'dim_genre',
-    'bridge_genre_set_genre', 'fact_title_release', 'fact_catalog_year_snapshot',
+    'dim_year', 'dim_title_type', 'dim_audience', 'dim_genre',
+    'bridge_genre', 'fact_title_release', 'fact_catalog_year_snapshot',
     'fact_title_rating_snapshot', 'dim_person', 'bridge_title_person', 'title_episode',
 )
 # Tables that are only loaded when the ETL report says the optional sources were used.
@@ -22,11 +22,12 @@ OPTIONAL_TABLES = {
 }
 INDEXES = (
     'CREATE INDEX release_type_year ON fact_title_release (title_type_key, year_key)',
-    'CREATE INDEX release_genre_set ON fact_title_release (genre_set_key)',
+    'CREATE INDEX release_genre_group ON fact_title_release (genre_group_id)',
     'CREATE INDEX release_series_end ON fact_title_release (series_end_status, year_key, end_year) '
     'WHERE series_end_status IS NOT NULL',
-    'CREATE INDEX catalog_genre_set ON fact_catalog_year_snapshot (genre_set_key)',
-    'CREATE INDEX genre_membership_reverse ON bridge_genre_set_genre (genre_key, genre_set_key)',
+    'CREATE INDEX catalog_genre_group ON fact_catalog_year_snapshot (genre_group_id)',
+    'CREATE INDEX rating_genre_group ON fact_title_rating_snapshot (genre_group_id)',
+    'CREATE INDEX genre_membership_reverse ON bridge_genre (genre_key, genre_group_id)',
     'CREATE INDEX person_credits ON bridge_title_person (person_key, role, title_id)',
     'CREATE INDEX episode_parent ON title_episode (parent_series_id)',
 )
@@ -40,7 +41,7 @@ def open_warehouse(database, *, readonly=True):
     mode = 'ro' if readonly else 'rw'
     conn = sqlite3.connect(database.as_uri() + f'?mode={mode}', uri=True)
     conn.execute('PRAGMA foreign_keys = ON')
-    if conn.execute('PRAGMA user_version').fetchone()[0] != 6:
+    if conn.execute('PRAGMA user_version').fetchone()[0] != 7:
         conn.close()
         raise ValueError('Unsupported warehouse schema. Rebuild with python -m scripts.build_warehouse.')
     return conn
@@ -78,6 +79,8 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
     """Reconcile stored rows and measures with the ETL's independent controls."""
     if source_report.get('snapshot_semantics_version') != 3:
         raise ValueError('Outdated snapshot semantics: regenerate CSVs with python -m scripts.refine_dataset')
+    if 'genre_group_count' not in source_report:
+        raise ValueError('Outdated refined schema: regenerate CSVs with python -m scripts.refine_dataset')
     if conn.execute('PRAGMA foreign_keys').fetchone()[0] != 1:
         raise ValueError('Foreign key enforcement is disabled')
     if conn.execute('PRAGMA foreign_key_check').fetchone() is not None:
@@ -90,7 +93,7 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
     expected = {
         'fact_title_rating_snapshot': source_report['rating_facts'],
         'dim_year': source_report['year_members'],
-        'bridge_genre_set_genre': source_report['genre_bridge_rows'],
+        'bridge_genre': source_report['genre_bridge_rows'],
         'fact_title_release': source_report['release_facts'],
         'fact_catalog_year_snapshot': source_report['catalog_snapshot_facts'],
         **{f'dim_{name}': count for name, count in source_report['dimension_members'].items()},
@@ -114,7 +117,7 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
         SELECT 1 FROM fact_title_rating_snapshot r
         LEFT JOIN fact_title_release f ON f.title_id = r.title_id
         WHERE f.title_id IS NULL OR r.year_key != f.year_key
-           OR r.title_type_key != f.title_type_key OR r.genre_set_key != f.genre_set_key
+           OR r.title_type_key != f.title_type_key OR r.genre_group_id != f.genre_group_id
            OR r.audience_key != f.audience_key LIMIT 1
     """).fetchone():
         raise ValueError('Rating dimensions differ from eligible release')
@@ -155,10 +158,10 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
         raise ValueError('Catalogue snapshot totals differ from release facts')
     if conn.execute('''
         WITH rel AS (
-            SELECT year_key, title_type_key, genre_set_key, audience_key, SUM(title_count) AS n
+            SELECT year_key, title_type_key, genre_group_id, audience_key, SUM(title_count) AS n
             FROM fact_title_release GROUP BY 1, 2, 3, 4
         ), snap AS (
-            SELECT year_key, title_type_key, genre_set_key, audience_key, new_title_count AS n
+            SELECT year_key, title_type_key, genre_group_id, audience_key, new_title_count AS n
             FROM fact_catalog_year_snapshot WHERE new_title_count > 0
         )
         SELECT 1 FROM (SELECT * FROM rel EXCEPT SELECT * FROM snap)
@@ -173,7 +176,7 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
                    LAG(year_key) OVER w AS previous_year,
                    LAG(cumulative_title_count) OVER w AS previous_stock
             FROM fact_catalog_year_snapshot
-            WINDOW w AS (PARTITION BY title_type_key, genre_set_key, audience_key ORDER BY year_key)
+            WINDOW w AS (PARTITION BY title_type_key, genre_group_id, audience_key ORDER BY year_key)
         )
         WHERE cumulative_title_count != COALESCE(previous_stock, 0) + new_title_count
            OR (previous_year IS NOT NULL AND previous_year != year_key - 1)
@@ -184,18 +187,31 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
     if conn.execute('''
         SELECT 1 FROM (
             SELECT MAX(year_key) AS last_year FROM fact_catalog_year_snapshot
-            GROUP BY title_type_key, genre_set_key, audience_key
+            GROUP BY title_type_key, genre_group_id, audience_key
         ) WHERE last_year != ? LIMIT 1
     ''', (cutoff,)).fetchone():
         raise ValueError('Catalogue snapshot category does not continue through cutoff')
-    genre_sets = dict(conn.execute('SELECT genre_set_key, genre_set FROM dim_genre_set'))
-    expected_memberships = {(key, genre) for key, label in genre_sets.items() for genre in label.split(',')}
-    actual_memberships = set(conn.execute('''
-        SELECT b.genre_set_key, g.genre FROM bridge_genre_set_genre b
-        JOIN dim_genre g USING (genre_key)
-    '''))
-    if actual_memberships != expected_memberships:
-        raise ValueError('Genre bridge does not match genre combinations')
+    group_count = conn.execute('SELECT COUNT(DISTINCT genre_group_id) FROM bridge_genre').fetchone()[0]
+    if group_count != source_report['genre_group_count']:
+        raise ValueError('Genre group count differs from ETL report')
+    if conn.execute('''
+        SELECT 1 FROM bridge_genre GROUP BY genre_group_id
+        HAVING ABS(MIN(weight) - 1.0 / COUNT(*)) > 1e-12
+            OR ABS(MAX(weight) - 1.0 / COUNT(*)) > 1e-12
+        LIMIT 1
+    ''').fetchone():
+        raise ValueError('Genre bridge weights must split each group equally')
+    # The bridge repeats each group ID, so SQLite cannot target it with a foreign key.
+    # Catalogue and rating group IDs are reconciled against releases above.
+    if conn.execute('''
+        WITH release_groups AS (SELECT DISTINCT genre_group_id FROM fact_title_release),
+             bridge_groups AS (SELECT DISTINCT genre_group_id FROM bridge_genre)
+        SELECT 1 FROM (SELECT * FROM release_groups EXCEPT SELECT * FROM bridge_groups)
+        UNION ALL
+        SELECT 1 FROM (SELECT * FROM bridge_groups EXCEPT SELECT * FROM release_groups)
+        LIMIT 1
+    ''').fetchone():
+        raise ValueError('Release and bridge genre groups differ')
     if source_report.get('person_members') is not None:
         expected_roles = {'director': source_report['bridge_director_rows'],
                           'writer': source_report['bridge_writer_rows'],
@@ -228,6 +244,8 @@ def validate_warehouse(conn, source_report, *, minimum_release_facts=10001):
 def build_warehouse(source, database, *, minimum_release_facts=10001):
     source, database = Path(source).resolve(), Path(database).resolve()
     report = json.loads((source / 'validation_report.json').read_text(encoding='utf-8'))
+    if 'genre_group_count' not in report:
+        raise ValueError('Outdated refined schema: regenerate CSVs with python -m scripts.refine_dataset')
     database.parent.mkdir(parents=True, exist_ok=True)
     # Build next to the destination for an atomic same-filesystem replacement.
     # A failed load leaves the last successful warehouse intact.

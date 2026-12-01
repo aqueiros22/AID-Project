@@ -16,10 +16,10 @@ from scripts.ratings_etl import add_ratings
 SERIES_TYPES = frozenset({'tvSeries', 'tvMiniSeries'})
 
 
-def build(source, output, cutoff, *, minimum_release_facts=10001, ratings_source=None, download_date="2026-11-12",
-          crew_source=None, names_source=None, crew_download_date="2026-11-27",
-          episode_source=None, episode_download_date="2026-11-27",
-          principals_source=None, principals_download_date="2026-11-27"):
+def build(source, output, cutoff, *, minimum_release_facts=10001, ratings_source=None, download_date="2026-11-30",
+          crew_source=None, names_source=None, crew_download_date="2026-11-30",
+          episode_source=None, episode_download_date="2026-11-30",
+          principals_source=None, principals_download_date="2026-11-30"):
     """Validate staged outputs before publishing; roll back publication errors."""
     source, output = Path(source), Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -47,7 +47,8 @@ def build(source, output, cutoff, *, minimum_release_facts=10001, ratings_source
                     saved.append(path.name)
                 os.replace(path, destination)
                 published.append(path.name)
-            for name in ('fact_year_end_catalog.csv', 'dim_rating_extract.csv', 'fact_series_year_snapshot.csv'):
+            for name in ('fact_year_end_catalog.csv', 'dim_rating_extract.csv',
+                         'fact_series_year_snapshot.csv', 'dim_genre_set.csv', 'bridge_genre_set_genre.csv'):
                 legacy = output / name
                 if legacy.exists():
                     os.replace(legacy, backup / legacy.name)
@@ -66,7 +67,8 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
     if not 1 <= cutoff <= 9999:
         raise ValueError('Cutoff year must be between 1 and 9999')
     output.mkdir(parents=True, exist_ok=True)
-    dimensions = {name: {} for name in ('title_type', 'genre_set', 'audience')}
+    dimensions = {name: {} for name in ('title_type', 'audience')}
+    genre_groups = {}
     # New titles per start year and category; the catalogue stock is their running sum.
     new_titles = defaultdict(Counter)
     counts = Counter()
@@ -83,8 +85,7 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
         counts[name] = 0
     years = set()
 
-    def key(name, value):
-        members = dimensions[name]
+    def key(members, value):
         if value not in members:
             members[value] = len(members) + 1
         return members[value]
@@ -95,7 +96,7 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
         return result
 
     with source.open(encoding='utf-8', newline='') as raw, (output / 'fact_title_release.csv').open('w', encoding='utf-8', newline='') as target:
-        facts = writer(target, ['title_id', 'primary_title', 'year_key', 'title_type_key', 'genre_set_key', 'audience_key', 'title_count', 'runtime_minutes', 'runtime_known_count', 'series_end_status', 'end_year'])
+        facts = writer(target, ['title_id', 'primary_title', 'year_key', 'title_type_key', 'genre_group_id', 'audience_key', 'title_count', 'runtime_minutes', 'runtime_known_count', 'series_end_status', 'end_year'])
         reader = csv.DictReader(raw, delimiter='\t', quoting=csv.QUOTE_NONE)
         required = {'tconst', 'titleType', 'primaryTitle', 'isAdult', 'startYear',
                     'endYear', 'runtimeMinutes', 'genres'}
@@ -114,12 +115,13 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
                 counts[f'excluded_{reason}'] += 1
                 continue
             year = int(year)
-            genre = ','.join(sorted({value.strip() for value in row['genres'].split(',')
-                                     if value.strip() not in ('', '\\N')})) or 'Unknown'
+            genres = tuple(sorted({value.strip() for value in row['genres'].split(',')
+                                   if value.strip() not in ('', '\\N')})) or ('Unknown',)
             audience = {'0': 'Not adult-flagged', '1': 'Adult-flagged'}.get(row['isAdult'], 'Unknown')
-            counts['unknown_genre_facts'] += int(genre == 'Unknown')
+            counts['unknown_genre_facts'] += int(genres == ('Unknown',))
             counts['unknown_audience_facts'] += int(audience == 'Unknown')
-            keys = (key('title_type', row['titleType']), key('genre_set', genre), key('audience', audience))
+            keys = (key(dimensions['title_type'], row['titleType']),
+                    key(genre_groups, genres), key(dimensions['audience'], audience))
             runtime = row['runtimeMinutes'].strip()
             known = runtime.isdigit() and int(runtime) > 0
             if not known:
@@ -136,20 +138,15 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
 
     if not years:
         raise ValueError('No eligible titles in the source')
-    # One membership per distinct genre in each combination. The combination
-    # remains the fact FK, so the same bridge also filters the catalogue snapshot.
-    genre_members = sorted({
-        genre for genre_set in dimensions['genre_set']
-        for genre in genre_set.split(',')
-    })
+    genre_members = sorted({genre for genres in genre_groups for genre in genres})
     dimensions['genre'] = {genre: index for index, genre in enumerate(genre_members, 1)}
     bridge = [
-        (genre_set_key, dimensions['genre'][genre])
-        for genre_set, genre_set_key in dimensions['genre_set'].items()
-        for genre in genre_set.split(',')
+        (group_id, dimensions['genre'][genre], 1 / len(genres))
+        for genres, group_id in genre_groups.items()
+        for genre in genres
     ]
-    with (output / 'bridge_genre_set_genre.csv').open('w', encoding='utf-8', newline='') as target:
-        rows = writer(target, ['genre_set_key', 'genre_key'])
+    with (output / 'bridge_genre.csv').open('w', encoding='utf-8', newline='') as target:
+        rows = writer(target, ['genre_group_id', 'genre_key', 'weight'])
         rows.writerows(bridge)
     for name, members in dimensions.items():
         with (output / f'dim_{name}.csv').open('w', encoding='utf-8', newline='') as target:
@@ -163,7 +160,7 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
     # Dense stock: once a category appears it has a row in every later year.
     stock = Counter()
     with (output / 'fact_catalog_year_snapshot.csv').open('w', encoding='utf-8', newline='') as target:
-        rows = writer(target, ['year_key', 'title_type_key', 'genre_set_key', 'audience_key', 'new_title_count', 'cumulative_title_count'])
+        rows = writer(target, ['year_key', 'title_type_key', 'genre_group_id', 'audience_key', 'new_title_count', 'cumulative_title_count'])
         for year in range(min(years), cutoff + 1):
             flow = new_titles.get(year, {})
             stock.update(flow)
@@ -191,6 +188,7 @@ def _build(source, output, cutoff, *, minimum_release_facts=10001):
         cutoff_year=cutoff, first_year=min(years),
         dimension_members={name: len(values) for name, values in dimensions.items()},
         year_members=cutoff - min(years) + 1,
+        genre_group_count=len(genre_groups),
         genre_bridge_rows=len(bridge),
         series_types=sorted(SERIES_TYPES),
         snapshot_semantics_version=3,
@@ -254,14 +252,14 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, default=REFINED)
     parser.add_argument('--cutoff-year', type=int, default=2026, help='Last year to include (may be incomplete)')
     parser.add_argument('--ratings-source', type=Path, default=RATINGS_DATA)
-    parser.add_argument('--download-date', default='2026-11-12')
+    parser.add_argument('--download-date', default='2026-11-30')
     parser.add_argument('--crew-source', type=Path, default=CREW_DATA)
     parser.add_argument('--names-source', type=Path, default=NAMES_DATA)
-    parser.add_argument('--crew-download-date', default='2026-11-27')
+    parser.add_argument('--crew-download-date', default='2026-11-30')
     parser.add_argument('--episode-source', type=Path, default=EPISODE_DATA)
-    parser.add_argument('--episode-download-date', default='2026-11-27')
+    parser.add_argument('--episode-download-date', default='2026-11-30')
     parser.add_argument('--principals-source', type=Path, default=PRINCIPALS_DATA)
-    parser.add_argument('--principals-download-date', default='2026-11-27')
+    parser.add_argument('--principals-download-date', default='2026-11-30')
     args = parser.parse_args()
     use_crew = args.crew_source.is_file() and args.names_source.is_file()
     if not use_crew:
