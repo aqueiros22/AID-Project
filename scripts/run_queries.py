@@ -6,6 +6,7 @@ from pathlib import Path
 from scripts.genre_queries import find_titles_by_genres, release_count_by_genres, series_counts_by_genres
 from scripts.build_warehouse import open_warehouse
 from scripts.paths import MEDIA, WAREHOUSE, PROJECT_ROOT
+from scripts.people_queries import PEOPLE_QUERIES
 from scripts.rating_queries import RATING_QUERIES, generate_rating_plots
 from scripts.runtime_diagnostics import investigate
 
@@ -53,19 +54,18 @@ CATALOG_STOCK_SQL = """
 # once in EACH of its genres (overlapping groups), while 'standalone' is the exact combination.
 GENRE_MEMBERSHIP_SQL = """
     WITH per_set AS (
-        SELECT f.genre_set_key, SUM(f.title_count) AS n
+        SELECT f.genre_group_id, SUM(f.title_count) AS n
         FROM fact_title_release f
         JOIN dim_title_type t ON t.title_type_key = f.title_type_key
         WHERE t.title_type = 'movie'
-        GROUP BY f.genre_set_key
+        GROUP BY f.genre_group_id
     )
     SELECT g.genre,
            SUM(p.n) AS movies_with_genre,
-           SUM(CASE WHEN s.genre_set = g.genre THEN p.n ELSE 0 END) AS standalone_only,
-           ROUND(SUM(CASE WHEN s.genre_set = g.genre THEN p.n ELSE 0 END) * 100.0 / SUM(p.n), 1) AS pct_standalone
+           SUM(CASE WHEN b.weight = 1.0 THEN p.n ELSE 0 END) AS standalone_only,
+           ROUND(SUM(CASE WHEN b.weight = 1.0 THEN p.n ELSE 0 END) * 100.0 / SUM(p.n), 1) AS pct_standalone
     FROM per_set p
-    JOIN dim_genre_set s ON s.genre_set_key = p.genre_set_key
-    JOIN bridge_genre_set_genre b ON b.genre_set_key = p.genre_set_key
+    JOIN bridge_genre b ON b.genre_group_id = p.genre_group_id
     JOIN dim_genre g ON g.genre_key = b.genre_key
     WHERE g.genre <> 'Unknown'
     GROUP BY g.genre
@@ -79,7 +79,7 @@ SERIES_BY_GENRE_SQL = """
            SUM(f.series_end_status = 'known' AND f.end_year >= 2020) AS known_2020,
            SUM(f.series_end_status = 'unknown') AS unknown_end_2020
     FROM fact_title_release f
-    JOIN bridge_genre_set_genre b ON b.genre_set_key = f.genre_set_key
+    JOIN bridge_genre b ON b.genre_group_id = f.genre_group_id
     JOIN dim_genre g ON g.genre_key = b.genre_key
     WHERE f.series_end_status IN ('known', 'unknown') AND f.year_key <= 2020 AND g.genre <> 'Unknown'
     GROUP BY g.genre
@@ -143,6 +143,7 @@ def print_terminal_queries(conn: sqlite3.Connection) -> None:
     }
 
     queries.update(RATING_QUERIES)
+    queries.update(PEOPLE_QUERIES)
     queries["16. [Catalogue snapshot, semi-additive] Year-End Catalogue Stock and New Titles by Type"] = CATALOG_STOCK_SQL
     results = {}
     for title, sql in queries.items():

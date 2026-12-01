@@ -4,179 +4,179 @@
   "source_provenance": {
     "provided_by": "IMDb Non-Commercial Datasets",
     "source_file": "C:\\FEUP\\MEIC\\2 ano\\AID\\projeto\\data\\raw\\title.basics.tsv",
-    "sha256": "73f5949b11c16c56e60688e26d2d65027de0f3cfd484df801e913ecd45abac76",
-    "size_bytes": 1125442595,
+    "sha256": "b054ba50a318845b7e12bc7ed288171cd8f7779852cedb186f61c9dd79814bd6",
+    "size_bytes": 1131071152,
     "original_extraction_date": null,
     "extract_version": null,
-    "download_date": "2026-11-12",
+    "download_date": "2026-11-30",
     "url": "https://datasets.imdbws.com/title.basics.tsv.gz"
   },
   "inspected_source": "C:\\FEUP\\MEIC\\2 ano\\AID\\projeto\\data\\raw\\title.basics.tsv",
   "decades": {
     "1980": {
-      "total_titles": 12488,
-      "known_titles": 6737,
-      "coverage_pct": 53.94778987828315,
-      "mean": 50.11845034881995,
+      "total_titles": 12513,
+      "known_titles": 6753,
+      "coverage_pct": 53.96787341165188,
+      "mean": 50.073300755219904,
       "median": 30,
       "p95": 120.0,
-      "p99": 333.84000000000196,
+      "p99": 332.8799999999974,
       "maximum": 4800,
-      "runtime_sum": 337648,
+      "runtime_sum": 338145,
       "thresholds": [
         {
           "max_minutes": 120,
           "removed_titles": 241,
-          "removed_pct": 3.577259907970907,
-          "mean_retained": 39.83112684729064
+          "removed_pct": 3.568784244039686,
+          "mean_retained": 39.80958230958231
         },
         {
           "max_minutes": 240,
           "removed_titles": 99,
-          "removed_pct": 1.469496808668547,
-          "mean_retained": 42.80099427538415
+          "removed_pct": 1.4660151043980454,
+          "mean_retained": 42.772768259693414
         },
         {
           "max_minutes": 1440,
           "removed_titles": 2,
-          "removed_pct": 0.029686804215526198,
-          "mean_retained": 48.932887899034895
+          "removed_pct": 0.029616466755516067,
+          "mean_retained": 48.89053473559473
         }
       ],
-      "mean_without_largest": 49.41330166270784,
-      "largest_runtime_share_pct": 1.4215988248116382
+      "mean_without_largest": 49.3698163507109,
+      "largest_runtime_share_pct": 1.4195093820698221
     },
     "1990": {
-      "total_titles": 22278,
-      "known_titles": 11090,
-      "coverage_pct": 49.780052069306045,
-      "mean": 50.18106402164112,
+      "total_titles": 22313,
+      "known_titles": 11102,
+      "coverage_pct": 49.755747770358084,
+      "mean": 50.18149882903981,
       "median": 30.0,
       "p95": 120.0,
-      "p99": 252.33000000000175,
+      "p99": 251.97999999999956,
       "maximum": 8400,
-      "runtime_sum": 556508,
+      "runtime_sum": 557115,
       "thresholds": [
         {
           "max_minutes": 120,
-          "removed_titles": 351,
-          "removed_pct": 3.1650135256988277,
-          "mean_retained": 41.13036595586181
+          "removed_titles": 352,
+          "removed_pct": 3.170599891911367,
+          "mean_retained": 41.128
         },
         {
           "max_minutes": 240,
           "removed_titles": 117,
-          "removed_pct": 1.055004508566276,
-          "mean_retained": 44.12321151918345
+          "removed_pct": 1.053864168618267,
+          "mean_retained": 44.13026854802003
         },
         {
           "max_minutes": 1440,
           "removed_titles": 7,
-          "removed_pct": 0.06311992786293959,
-          "mean_retained": 48.31426509067942
+          "removed_pct": 0.06305170239596469,
+          "mean_retained": 48.31671924290221
         }
       ],
-      "mean_without_largest": 49.42808188294706,
-      "largest_runtime_share_pct": 1.509412263615258
+      "mean_without_largest": 49.429330690928744,
+      "largest_runtime_share_pct": 1.5077676960771116
     },
     "2000": {
-      "total_titles": 47186,
-      "known_titles": 22739,
-      "coverage_pct": 48.19014114355953,
-      "mean": 213.2064734596948,
-      "median": 30,
+      "total_titles": 47232,
+      "known_titles": 22752,
+      "coverage_pct": 48.170731707317074,
+      "mean": 213.09005801687763,
+      "median": 30.0,
       "p95": 120.0,
-      "p99": 312.0,
+      "p99": 308.9400000000096,
       "maximum": 3692080,
-      "runtime_sum": 4848102,
+      "runtime_sum": 4848225,
       "thresholds": [
         {
           "max_minutes": 120,
-          "removed_titles": 877,
-          "removed_pct": 3.856809886098773,
-          "mean_retained": 40.348229805141344
+          "removed_titles": 876,
+          "removed_pct": 3.850210970464135,
+          "mean_retained": 40.347915523861765
         },
         {
           "max_minutes": 240,
-          "removed_titles": 293,
-          "removed_pct": 1.2885351158802059,
-          "mean_retained": 43.974605720395616
+          "removed_titles": 292,
+          "removed_pct": 1.2834036568213782,
+          "mean_retained": 43.97404274265361
         },
         {
           "max_minutes": 1440,
           "removed_titles": 15,
-          "removed_pct": 0.06596596156383307,
-          "mean_retained": 49.42963386727689
+          "removed_pct": 0.06592827004219409,
+          "mean_retained": 49.40678189734793
         }
       ],
-      "mean_without_largest": 50.8409710616589,
-      "largest_runtime_share_pct": 76.15516340209014
+      "mean_without_largest": 50.817326710913804,
+      "largest_runtime_share_pct": 76.15323133724198
     },
     "2010": {
-      "total_titles": 105195,
-      "known_titles": 36442,
-      "coverage_pct": 34.64233090926375,
-      "mean": 41.71423083255584,
+      "total_titles": 105338,
+      "known_titles": 36480,
+      "coverage_pct": 34.63137709088838,
+      "mean": 41.73377192982456,
       "median": 30.0,
       "p95": 100.0,
       "p99": 210.0,
       "maximum": 6834,
-      "runtime_sum": 1520150,
+      "runtime_sum": 1522448,
       "thresholds": [
         {
           "max_minutes": 120,
-          "removed_titles": 908,
-          "removed_pct": 2.491630536194501,
-          "mean_retained": 35.91563010074858
+          "removed_titles": 910,
+          "removed_pct": 2.494517543859649,
+          "mean_retained": 35.92712960359854
         },
         {
           "max_minutes": 240,
-          "removed_titles": 251,
-          "removed_pct": 0.6887657098951759,
-          "mean_retained": 38.44292779972921
+          "removed_titles": 252,
+          "removed_pct": 0.6907894736842105,
+          "mean_retained": 38.4546759412609
         },
         {
           "max_minutes": 1440,
           "removed_titles": 7,
-          "removed_pct": 0.01920860545524395,
-          "mean_retained": 41.10377384383148
+          "removed_pct": 0.01918859649122807,
+          "mean_retained": 41.12395470622104
         }
       ],
-      "mean_without_largest": 41.52783952141818,
-      "largest_runtime_share_pct": 0.44956089859553333
+      "mean_without_largest": 41.54757531730585,
+      "largest_runtime_share_pct": 0.4488823263586014
     },
     "2020": {
-      "total_titles": 73765,
-      "known_titles": 21511,
-      "coverage_pct": 29.161526469192708,
-      "mean": 93.71512249546744,
-      "median": 35,
+      "total_titles": 74569,
+      "known_titles": 21802,
+      "coverage_pct": 29.237350641687563,
+      "mean": 93.0666911292542,
+      "median": 35.0,
       "p95": 120.0,
-      "p99": 270.0,
+      "p99": 268.9900000000016,
       "maximum": 1000000,
-      "runtime_sum": 2015906,
+      "runtime_sum": 2029040,
       "thresholds": [
         {
           "max_minutes": 120,
-          "removed_titles": 887,
-          "removed_pct": 4.123471712147274,
-          "mean_retained": 37.45994957331265
+          "removed_titles": 896,
+          "removed_pct": 4.109714705072929,
+          "mean_retained": 37.494499186836315
         },
         {
           "max_minutes": 240,
-          "removed_titles": 253,
-          "removed_pct": 1.1761424387522663,
-          "mean_retained": 41.49162668171982
+          "removed_titles": 254,
+          "removed_pct": 1.1650307311255848,
+          "mean_retained": 41.517681455355486
         },
         {
           "max_minutes": 1440,
           "removed_titles": 11,
-          "removed_pct": 0.05113662777183767,
-          "mean_retained": 45.87362790697674
+          "removed_pct": 0.050454086781029264,
+          "mean_retained": 45.8637510898995
         }
       ],
-      "mean_without_largest": 47.22947466294747,
-      "largest_runtime_share_pct": 49.605487557455554
+      "mean_without_largest": 47.20150451814137,
+      "largest_runtime_share_pct": 49.284390647794034
     }
   },
   "top_2000s": [

@@ -92,12 +92,15 @@ class SeriesAndCatalogTests(unittest.TestCase):
 
     def test_catalog_snapshot_is_running_sum_of_releases(self):
         report = self.run_build(minimum_release_facts=1)
-        dimensions = {name: {row[f'{name}_key']: row[name] for row in self.rows(f'dim_{name}')}
-                      for name in ('title_type', 'genre_set')}
+        types = {row['title_type_key']: row['title_type'] for row in self.rows('dim_title_type')}
+        genres = {row['genre_key']: row['genre'] for row in self.rows('dim_genre')}
+        groups = {}
+        for row in self.rows('bridge_genre'):
+            groups.setdefault(row['genre_group_id'], []).append(genres[row['genre_key']])
         actual = {}
         for row in self.rows('fact_catalog_year_snapshot'):
-            key = (int(row['year_key']), dimensions['title_type'][row['title_type_key']],
-                   dimensions['genre_set'][row['genre_set_key']])
+            key = (int(row['year_key']), types[row['title_type_key']],
+                   ','.join(sorted(groups[row['genre_group_id']])))
             self.assertNotIn(key, actual)
             actual[key] = (int(row['new_title_count']), int(row['cumulative_title_count']))
         # Direct enumeration from the eligible source titles (all audiences are not adult).
@@ -122,7 +125,7 @@ class SeriesAndCatalogTests(unittest.TestCase):
         [release] = self.rows('fact_title_release')
         self.assertEqual((release['series_end_status'], release['end_year']), ('', ''))
         self.assertEqual(self.rows('fact_catalog_year_snapshot'),
-                         [{'year_key': '2017', 'title_type_key': '1', 'genre_set_key': '1', 'audience_key': '1',
+                         [{'year_key': '2017', 'title_type_key': '1', 'genre_group_id': '1', 'audience_key': '1',
                            'new_title_count': '1', 'cumulative_title_count': '1'}])
 
     def test_default_fact_threshold_is_enforced(self):
@@ -155,7 +158,7 @@ class SeriesAndCatalogTests(unittest.TestCase):
         self.assertEqual(report['unknown_audience_facts'], 1)
         self.assertEqual(report['source_provenance']['sha256'],
                          hashlib.sha256(self.source.read_bytes()).hexdigest())
-        self.assertIn('Comedy', {row['genre_set'] for row in self.rows('dim_genre_set')})
+        self.assertIn('Comedy', {row['genre'] for row in self.rows('dim_genre')})
 
     def test_failed_transformation_preserves_previous_outputs(self):
         self.run_build(minimum_release_facts=1)
@@ -190,22 +193,23 @@ class SeriesAndCatalogTests(unittest.TestCase):
         with self.source.open('a', encoding='utf-8', newline='') as handle:
             writer = csv.writer(handle, delimiter='\t')
             writer.writerows([
-                ['tt14', 'tvSeries', 'Hybrid', 'Hybrid', '0', '2018', '2020', '30', 'Romance,Comedy,Comedy'],
+                ['tt14', 'tvSeries', 'Hybrid', 'Hybrid', '0', '2018', '2020', '30', 'Romance,Drama,Comedy,Comedy'],
                 ['tt15', 'movie', 'Comedy only', 'Comedy only', '0', '2019', '\\N', '90', 'Comedy'],
                 ['tt16', 'movie', 'No genre', 'No genre', '0', '2019', '\\N', '90', '\\N'],
             ])
         report = self.run_build(minimum_release_facts=1)
-        sets = {r['genre_set_key']: r['genre_set'] for r in self.rows('dim_genre_set')}
+        self.assertFalse((self.output / 'dim_genre_set.csv').exists())
         genres = {r['genre_key']: r['genre'] for r in self.rows('dim_genre')}
-        memberships = self.rows('bridge_genre_set_genre')
-        pairs = {(r['genre_set_key'], r['genre_key']) for r in memberships}
+        memberships = self.rows('bridge_genre')
+        pairs = {(r['genre_group_id'], r['genre_key']) for r in memberships}
         self.assertEqual(len(memberships), len(pairs))
         self.assertEqual(len(memberships), report['genre_bridge_rows'])
-        for set_key, genre_key in pairs:
-            self.assertIn(set_key, sets)
-            self.assertIn(genre_key, genres)
-        hybrid_key = next(key for key, value in sets.items() if value == 'Comedy,Romance')
-        self.assertEqual({genres[g] for s, g in pairs if s == hybrid_key}, {'Comedy', 'Romance'})
+        hybrid_key = next(row['genre_group_id'] for row in self.rows('fact_title_release')
+                          if row['title_id'] == 'tt14')
+        hybrid = {genres[row['genre_key']]: float(row['weight']) for row in memberships
+                  if row['genre_group_id'] == hybrid_key}
+        self.assertEqual(hybrid, {genre: 1 / 3 for genre in ('Comedy', 'Drama', 'Romance')})
+        self.assertAlmostEqual(sum(hybrid.values()), 1)
         self.assertIn('Unknown', genres.values())
 
         conn = sqlite3.connect(':memory:')
@@ -226,7 +230,7 @@ class SeriesAndCatalogTests(unittest.TestCase):
         self.assertEqual(release_count_by_genres(conn, ["Comedy') OR 1=1 --"]), 0)
         matches = find_titles_by_genres(conn, ['Comedy', 'Romance'])
         self.assertEqual(len(matches), len({r[0] for r in matches}))
-        self.assertIn(('tt14', 'Hybrid', 2018, 'Comedy,Romance'), matches)
+        self.assertIn(('tt14', 'Hybrid', 2018, 'Comedy,Drama,Romance'), matches)
         self.assertEqual(series_counts_by_genres(conn, ['Comedy', 'Romance'], 2019), (2, 0))
         self.assertEqual(series_counts_by_genres(conn, ['Comedy', 'Romance'], 2020), (1, 1))
         self.assertEqual(series_counts_by_genres(conn, ['Romance'], 2021), (0, 0))

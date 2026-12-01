@@ -38,13 +38,13 @@ class RatingsTests(unittest.TestCase):
         report = self.run_build()
         self.assertEqual(report['rating_facts'], 1)
         self.assertEqual(report['ratings_without_eligible_title'], 2)
-        self.assertEqual(report['ratings_provenance']['download_date'], '2026-11-12')
+        self.assertEqual(report['ratings_provenance']['download_date'], '2026-11-30')
         database = self.root / 'warehouse.db'
         with contextlib.redirect_stdout(io.StringIO()):
             build_warehouse(self.output, database, minimum_release_facts=1)
         conn = open_warehouse(database, readonly=False)
         self.addCleanup(conn.close)
-        self.assertEqual(conn.execute('PRAGMA user_version').fetchone()[0], 5)
+        self.assertEqual(conn.execute('PRAGMA user_version').fetchone()[0], 7)
         self.assertIsNone(conn.execute("SELECT name FROM sqlite_master WHERE name = 'dim_rating_extract'").fetchone())
         columns = conn.execute('PRAGMA table_info(fact_title_rating_snapshot)').fetchall()
         self.assertEqual([c[1] for c in columns if c[5]], ['title_id'])

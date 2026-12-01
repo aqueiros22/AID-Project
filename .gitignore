@@ -24,3 +24,4 @@ data/warehouse/
 data/*_run.log
 
 data/analysis_results.json
+data/runtime_diagnostics.json
