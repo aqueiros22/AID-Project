@@ -344,35 +344,36 @@ Refreshes rebuild the complete warehouse. The rating PK enforces one row per tit
 
 | Control / result | Records |
 | --- | ---: |
-| Source title records | 13,007,323 |
-| Eligible release facts | 11,510,950 |
-| Excluded titles with missing start year | 1,489,105 |
+| Source title records | 13,014,930 |
+| Eligible release facts | 11,518,166 |
+| Excluded titles with missing start year | 1,489,264 |
 | Excluded titles with malformed start year | 0 |
-| Excluded titles with numeric year outside cutoff | 7,268 |
-| Eligible titles with positive known runtime | 4,660,282 |
-| Eligible titles with missing runtime | 6,850,664 |
+| Excluded titles with numeric year outside cutoff | 7,500 |
+| Eligible titles with positive known runtime | 4,662,462 |
+| Eligible titles with missing runtime | 6,855,700 |
 | Eligible titles with invalid/nonpositive runtime | 4 |
-| Eligible titles with unknown genres | 464,120 |
+| Eligible titles with unknown genres | 464,308 |
 | Eligible titles with unknown adult flag | 0 |
-| Eligible series | 352,974 |
-| Series with a known end year | 165,183 |
-| Series with an unknown end year | 187,791 |
+| Eligible series | 353,155 |
+| Series with a known end year | 165,285 |
+| Series with an unknown end year | 187,870 |
 | Series with an invalid end year | 0 |
-| Catalogue snapshot rows | 424,249 |
-| Source ratings | 1,737,066 |
-| Eligible rating facts | 1,736,796 |
-| Ratings without an eligible title match | 270 |
-| People in `dim_person` | 3,746,861 |
+| Catalogue snapshot rows | 424,288 |
+| Source ratings | 1,738,037 |
+| Eligible rating facts | 1,737,766 |
+| Ratings without an eligible title match | 271 |
+| People in `dim_person` | 3,747,742 |
 | People without a name record (dropped) | 70 |
-| People without known birth year | 3,340,711 |
-| Credits without a person record (dropped) | 2,623 |
-| Bridge rows: directors / writers / actors | 8,465,653 / 13,219,372 / 23,023,596 |
-| Source `title.principals` rows | 103,036,833 |
-| Principals rows of other categories / beyond billing limit 5 | 60,266,729 / 16,040,723 |
-| Duplicate cast credits ignored | 666,503 |
-| Episode rows loaded (series with episodes) | 8,774,744 (236,599) |
-| Episodes without eligible title / parent | 1,296,520 / 875 |
-| Episodes with unknown season and number | 2,119,774 |
+| People without known birth year | 3,341,490 |
+| Credits without a person record (dropped) | 2,626 |
+| Total title-person credits | 44,730,443 |
+| Bridge rows: directors / writers / actors | 8,470,077 / 13,223,189 / 23,037,177 |
+| Source `title.principals` rows | 103,079,573 |
+| Principals rows of other categories / beyond billing limit 5 | 60,287,092 / 16,049,677 |
+| Duplicate cast credits ignored | 666,614 |
+| Episode rows loaded (series with episodes) | 8,780,642 (236,705) |
+| Episodes without eligible title / parent | 1,296,749 / 876 |
+| Episodes with unknown season and number | 2,121,470 |
 
 The counts reconcile: source titles equal eligible titles plus exclusions, and source ratings equal integrated ratings plus unmatched ratings. The latter include absent titles or titles excluded by year rules; the current aggregate does not distinguish the two causes. Missing runtime is recorded separately from invalid or nonpositive runtime, even though both are omitted from runtime means.
 
@@ -482,7 +483,7 @@ The revised figure displays the full, unmodified mean without clipping the 2000s
 | 2000 | 3,640 | 6,420 | 25,876 |
 | 2010 | 8,144 | 9,512 | 56,716 |
 | 2020 | 17,495 | 14,035 | 137,088 |
-| 2026, incomplete | 11,851 | 5,419 | 187,791 |
+| 2026, incomplete | 11,851 | 5,419 | 187,870 |
 
 The three columns answer different questions: a release flow, coverage by recorded intervals and a cumulative count of missing end metadata. The large unknown-end count makes an inferred airing total unjustified. The lower known-interval count for 2026 cannot establish a decline in broadcasting: unknown ends and the incomplete reference year constrain interpretation.
 
@@ -524,7 +525,7 @@ The query demonstrates reuse of the same genre bridge on the series end metadata
 
 ### 5.8. Query 7: rating coverage and mean by title type
 
-Overall, **1,736,796 of 11,510,950 eligible titles have a rating (15.09%)**. The remaining 9,774,154 titles remain in release analyses. Coverage differs substantially by type:
+Overall, **1,737,766 of 11,518,166 eligible titles have a rating (15.09%)**. The remaining 9,780,400 titles remain in release analyses. Coverage differs substantially by type:
 
 | Type | Eligible titles | Rated titles | Coverage | Mean title rating |
 | --- | ---: | ---: | ---: | ---: |
@@ -586,7 +587,7 @@ The stock shows how the composition of the recorded catalogue changes, for examp
 
 ### 5.13. Queries 11 to 15: credits, directors and series structure
 
-These queries use the person dimension, the role bridge and the episode table added in schema version 6. The bridge holds 44,708,621 credits (8,465,653 director, 13,219,372 writer and 23,023,596 actor rows) for 3,746,861 people. A title with several directors counts once for each of them, so the groups overlap and their totals must not be added together. Only the first five billed actors of each title are loaded, and 3,340,711 people have no known birth year.
+These queries use the person dimension, the role bridge and the episode table added in schema version 6. The bridge holds 44,730,443 credits (8,470,077 director, 13,223,189 writer and 23,037,177 actor rows) for 3,747,742 people. A title with several directors counts once for each of them, so the groups overlap and their totals must not be added together. Only the first five billed actors of each title are loaded, and 3,341,490 people have no known birth year.
 
 | Query | Question | Notes |
 | --- | --- | --- |
@@ -640,7 +641,7 @@ The warehouse requires additional storage for source files, intermediate CSVs, d
 
 The analytical model also selects and summarizes information. `originalTitle` is not carried into the warehouse, the catalogue snapshot loses individual title identity, and the ratings source has no individual votes. New questions may therefore require revisiting the raw data or acquiring a different source. Title metadata is not versioned as slowly changing dimensions, and previous rating extracts are not retained by the current refresh process.
 
-The credits enrichment shows the cost side of a bridge: the person bridge alone holds 44,708,621 rows and, with the other tables, takes several gigabytes and a long load. Counts through it overlap and need care, and sparse source attributes (birth year unknown for 3,340,711 of 3,746,861 people, unknown season for 2,119,774 episodes) limit what can be analysed.
+The credits enrichment shows the cost side of a bridge: the person bridge alone holds 44,730,443 rows and, with the other tables, takes several gigabytes and a long load. Counts through it overlap and need care, and sparse source attributes (birth year unknown for 3,341,490 of 3,747,742 people, unknown season for 2,121,470 episodes) limit what can be analysed.
 
 Denormalized analytical structures need coordinated loading: title classifications are copied into the rating fact, so ETL and validation must keep them aligned with releases. Direct edits outside the pipeline can violate that alignment even when individual FKs remain valid. The precomputed catalogue snapshot must be regenerated whenever releases change.
 
